@@ -54,11 +54,12 @@ class _QuizScreenState extends State<QuizScreen> {
   final Map<String, String> _savedAnswers = {};
   final Map<String, bool> _answerResults = {};
 
+  bool isCompleted = false;
+  bool isCompletingAttempt = false;
   int _attemptNumber = 1;
   int _totalAttempts = 3;
   int _remainingAttempts = 2;
 
-  bool _isExamCompleted = false;
   @override
   void initState() {
     super.initState();
@@ -579,7 +580,7 @@ class _QuizScreenState extends State<QuizScreen> {
         _attemptNumber = receivedAttemptNumber;
         _totalAttempts = receivedTotalNumber;
         _remainingAttempts = receivedRemainingNumber ?? 2;
-        _isExamCompleted = false;
+        isCompleted = false;
       });
 
       debugPrint('Attempt UUID: $attemptUuid');
@@ -677,8 +678,7 @@ class _QuizScreenState extends State<QuizScreen> {
         },
       );
 
-      debugPrint('Stats response status: ${response.statusCode}');
-      debugPrint('Stats response body: ${response.body}');
+      debugPrint('Stats response: ${response.body}');
 
       if (response.statusCode != 200) {
         debugPrint('Failed to fetch attempt statistics');
@@ -690,22 +690,25 @@ class _QuizScreenState extends State<QuizScreen> {
 
       if (data == null || !mounted) return;
 
-      final newCorrect = (data['correct_answers'] as num?)?.toInt() ?? 0;
-      final newWrong = (data['wrong_answers'] as num?)?.toInt() ?? 0;
-      final newXp = (data['xp_points'] as num?)?.toInt() ?? 0;
-
-      if (!mounted) return;
-
       setState(() {
-        correctAnswers = newCorrect;
-        wrongAnswers = newWrong;
-        xpPoints = newXp;
+        correctAnswers = (data['correct_answers'] as num?)?.toInt() ?? 0;
+
+        wrongAnswers = (data['wrong_answers'] as num?)?.toInt() ?? 0;
+
+        xpPoints = (data['xp_points'] as num?)?.toInt() ?? 0;
+
+        _attemptNumber = (data['attempt_number'] as num?)?.toInt() ?? 1;
+
+        _totalAttempts = (data['total_attempts'] as num?)?.toInt() ?? 3;
+
+        _remainingAttempts = (data['remaining_attempts'] as num?)?.toInt() ?? 0;
+
+        isCompleted = data['status'] == 'completed';
       });
 
-      debugPrint('Updated stats:');
-      debugPrint('Correct: $correctAnswers');
-      debugPrint('Wrong: $wrongAnswers');
-      debugPrint('XP: $xpPoints');
+      debugPrint('Attempt number: $_attemptNumber');
+      debugPrint('Remaining: $_remainingAttempts');
+      debugPrint('Completed: $isCompleted');
     } catch (e, stackTrace) {
       debugPrint('Fetch attempt stats error: $e');
       debugPrintStack(stackTrace: stackTrace);
@@ -959,17 +962,8 @@ class _QuizScreenState extends State<QuizScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            // Right side: Admin Actions
                             Expanded(
                               child: Builder(builder: (context) {
-                                debugPrint('''
-========== QUIZ STATS ==========
-Correct Answers: $correctAnswers
-Wrong Answers: $wrongAnswers
-XP Points: $xpPoints
-Last XP Earned: $lastXpEarned
-================================
-''');
                                 return QuizStatsHeader(
                                   correctAnswers: correctAnswers,
                                   wrongAnswers: wrongAnswers,
@@ -978,10 +972,8 @@ Last XP Earned: $lastXpEarned
                                   attemptNumber: _attemptNumber,
                                   totalAttempts: _totalAttempts,
                                   remainingAttempts: _remainingAttempts,
-                                  isCompleted: _isExamCompleted,
-                                  onRetry: () async {
-                                    await startQuizAttempt();
-                                  },
+                                  isCompleted: isCompleted,
+                                  onRetry: startQuizAttempt,
                                 );
                               }),
                             ),
