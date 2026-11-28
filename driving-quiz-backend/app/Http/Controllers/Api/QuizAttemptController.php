@@ -30,72 +30,145 @@ class QuizAttemptController extends Controller
 
     //
 
-    public function startQuizAttempt(Request $request)
-    {
-        $validated = $request->validate([
-            'level_id' => 'required|string',
-        ]);
 
-        // Decode the encoded level ID received from Flutter.
-        $levelId = $this->decodeId($validated['level_id']);
+   
+public function startQuizAttempt(Request $request)
+{
+    $validated = $request->validate([
+        'level_id' => 'required|string',
+    ]);
 
-        if (!$levelId || !is_numeric($levelId)) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Invalid level ID.',
-            ], 422);
-        }
+    // Decode the encoded level ID from Flutter.
+    $levelId = $this->decodeId($validated['level_id']);
 
-        // Verify that the level exists.
-        $level = Level::find($levelId);
+    if (!$levelId || !is_numeric($levelId)) {
+        return response()->json([
+            'status' => false,
+            'message' => 'Invalid level ID.',
+        ], 422);
+    }
+
+    $userId = auth()->id();
+
+    if (!$userId) {
+        return response()->json([
+            'status' => false,
+            'message' => 'Unauthenticated.',
+        ], 401);
+    }
+
+    $result = DB::transaction(function () use ($userId, $levelId) {
+
+        $level = Level::where('id', $levelId)
+            ->lockForUpdate()
+            ->first();
 
         if (!$level) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Level not found.',
-            ], 404);
+            return [
+                'error' => 'Level not found.',
+                'code' => 404,
+            ];
         }
 
-        $userId = auth()->id();
+        // Count completed attempts only.
+        $completedCount = QuizAttempt::where('user_id', $userId)
+            ->where('level_id', $levelId)
+            ->where('status', 'completed')
+            ->count();
 
-        $attempt = DB::transaction(function () use ($userId, $levelId) {
+        // Check for an existing unfinished attempt.
+        $existingAttempt = QuizAttempt::where('user_id', $userId)
+            ->where('level_id', $levelId)
+            ->where('status', 'in_progress')
+            ->lockForUpdate()
+            ->latest('id')
+            ->first();
 
-            // Find an existing unfinished attempt.
-            $existingAttempt = QuizAttempt::where('user_id', $userId)
-                ->where('level_id', $levelId)
-                ->where('status', 'in_progress')
-                ->latest('id')
-                ->lockForUpdate()
-                ->first();
+        // Resume an existing attempt.
+        if ($existingAttempt) {
 
-            if ($existingAttempt) {
-                return $existingAttempt;
+            if (
+                !$existingAttempt->attempt_number ||
+                $existingAttempt->attempt_number < 1
+            ) {
+                $existingAttempt->attempt_number = $completedCount + 1;
+                $existingAttempt->save();
             }
 
-            // Create a new attempt only if no unfinished attempt exists.
-            return QuizAttempt::create([
-                'uuid' => (string) Str::uuid(),
-                'user_id' => $userId,
-                'level_id' => $levelId,
-                'status' => 'in_progress',
-                'correct_answers' => 0,
-                'wrong_answers' => 0,
-                'xp_points' => 0,
-            ]);
-        });
+            return [
+                'attempt' => $existingAttempt,
+                'attempt_count' => $completedCount,
+                'resumed' => true,
+            ];
+        }
 
+        // Prevent starting more than three completed attempts.
+        if ($completedCount >= 3) {
+            return [
+                'error' => 'You have used all three attempts for this level.',
+                'code' => 403,
+            ];
+        }
+
+        // Create a new attempt.
+        $attemptNumber = $completedCount + 1;
+
+        $attempt = QuizAttempt::create([
+            'uuid' => (string) Str::uuid(),
+            'user_id' => $userId,
+            'level_id' => $levelId,
+            'attempt_number' => $attemptNumber,
+            'status' => 'in_progress',
+            'correct_answers' => 0,
+            'wrong_answers' => 0,
+            'xp_points' => 0,
+        ]);
+
+        return [
+            'attempt' => $attempt,
+            'attempt_count' => $completedCount,
+            'resumed' => false,
+        ];
+    });
+
+    // Handle errors.
+    if (isset($result['error'])) {
         return response()->json([
-            'status' => true,
-            'message' => 'Quiz attempt started or resumed successfully.',
-            'data' => [
-                'attempt_id' => $attempt->uuid,
-                'status' => $attempt->status,
-                'correct_answers' => (int) $attempt->correct_answers,
-                'wrong_answers' => (int) $attempt->wrong_answers,
-                'xp_points' => (int) $attempt->xp_points,
-            ],
-        ], 200);
+            'status' => false,
+            'message' => $result['error'],
+        ], $result['code']);
     }
+
+    $attempt = $result['attempt'];
+
+    $completedAttempts = (int) $result['attempt_count'];
+
+    $remainingAttempts = max(0, 3 - $completedAttempts);
+
+    return response()->json([
+        'status' => true,
+
+        'message' => $result['resumed']
+            ? 'Existing quiz attempt resumed successfully.'
+            : 'New quiz attempt started successfully.',
+
+        'data' => [
+            'attempt_id' => $attempt->uuid,
+            'attempt_number' => (int) $attempt->attempt_number,
+
+            'total_attempts' => 3,
+            'completed_attempts' => $completedAttempts,
+            'remaining_attempts' => $remainingAttempts,
+
+            'status' => $attempt->status,
+            'resumed' => $result['resumed'],
+
+            'correct_answers' => (int) $attempt->correct_answers,
+            'wrong_answers' => (int) $attempt->wrong_answers,
+            'xp_points' => (int) $attempt->xp_points,
+        ],
+    ], 200);
+}
 
     public function submitAnswer(Request $request, string $uuid)
     {
@@ -354,7 +427,7 @@ class QuizAttemptController extends Controller
         }
 
         // Confirm that the question exists.
-        $question = Question::where('id',$questionId)->where('level_id',$attempt->level_id)->first();
+        $question = Question::where('id', $questionId)->where('level_id', $attempt->level_id)->first();
 
         if (!$question) {
             return response()->json([
@@ -435,7 +508,7 @@ class QuizAttemptController extends Controller
             $unAnsweredQuestion = [];
             foreach ($questions as $question) {
                 if (!$answer->has($question->id)) {
-                    $unansweredQuestion[] = $this->encodeId($question->id);
+                    $unAnsweredQuestion[] = $this->encodeId($question->id);
                 }
             }
 
@@ -457,7 +530,7 @@ class QuizAttemptController extends Controller
                 }
                 $isCorrect = (bool)$option->is_correct;
                 $answer->is_correct = $isCorrect;
-                $answer->xpPoint = $isCorrect ? 10 : 0;
+                $answer->xp_earned = $isCorrect ? 10 : 0;
                 $answer->save();
             }
             $stats = QuizAttemptAnswer::where('attempt_id', $attempt->id)
@@ -497,12 +570,29 @@ class QuizAttemptController extends Controller
                 $result['code']
             ]);
         }
+
         $attempt = $result['attempt'];
+
+        // Count all attempts belonging to this user and level.
+        $totalAttempts = QuizAttempt::where('user_id', $attempt->user_id)
+            ->where('level_id', $attempt->level_id)
+            ->count();
+
+        $remainingAttempts = max(0, 3 - $totalAttempts);
+
         return response()->json([
             'status' => true,
             'message' => 'Quiz attempt completed successfully.',
             'data' => [
                 'attempt_id' => $attempt->uuid,
+
+                // Attempt information
+                'attempt_number' => (int) $attempt->attempt_number,
+                'total_attempts' => 3,
+                'completed_attempts' => $totalAttempts,
+                'remaining_attempts' => $remainingAttempts,
+
+                // Exam results
                 'status' => $attempt->status,
                 'correct_answers' => (int) $attempt->correct_answers,
                 'wrong_answers' => (int) $attempt->wrong_answers,
@@ -511,21 +601,21 @@ class QuizAttemptController extends Controller
             ],
         ]);
     }
-    public function getAttemptHistory($levelId){
-        $attempts = QuizAttempt::where('user_id',auth()->id())
-        ->where('level_id',$levelId)
-        ->with('answers')
-        ->orderBy('attempt_number')
-        ->get();
+    public function getAttemptHistory($levelId)
+    {
+        $attempts = QuizAttempt::where('user_id', auth()->id())
+            ->where('level_id', $levelId)
+            ->with('answers')
+            ->orderBy('attempt_number')
+            ->get();
         return response()->json([
-            'status'=>true,
-              'data' => [
-            'total_attempts' => $attempts->count(),
-            'remaining_attempts' =>
+            'status' => true,
+            'data' => [
+                'total_attempts' => $attempts->count(),
+                'remaining_attempts' =>
                 max(0, 3 - $attempts->count()),
-            'attempts' => $attempts,
-        ],
+                'attempts' => $attempts,
+            ],
         ]);
-
     }
 }

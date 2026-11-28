@@ -549,6 +549,18 @@ class _QuizScreenState extends State<QuizScreen> {
       final int receivedWrongAnswers = parseNumber(data['wrong_answers']);
 
       final int receivedXpPoints = parseNumber(data['xp_points']);
+      final int receivedAttemptNumber = parseNumber(data['attempt_number']);
+
+      final int receivedTotalNumber = parseNumber(data['total_attempts']);
+
+      final int receivedRemainingNumber =
+          parseNumber(data['remaining_attempts']);
+
+      if (receivedAttemptNumber == 0 || receivedTotalNumber == 0) {
+        throw Exception(
+          'Attempt information is missing from the server response.',
+        );
+      }
 
       // 7. Store UUID locally
       await storage.write(
@@ -564,6 +576,10 @@ class _QuizScreenState extends State<QuizScreen> {
         correctAnswers = receivedCorrectAnswers;
         wrongAnswers = receivedWrongAnswers;
         xpPoints = receivedXpPoints;
+        _attemptNumber = receivedAttemptNumber;
+        _totalAttempts = receivedTotalNumber;
+        _remainingAttempts = receivedRemainingNumber ?? 2;
+        _isExamCompleted = false;
       });
 
       debugPrint('Attempt UUID: $attemptUuid');
@@ -572,6 +588,16 @@ class _QuizScreenState extends State<QuizScreen> {
       debugPrint('XP Points: $xpPoints');
 
       debugPrint('============================================');
+      debugPrint('========== ATTEMPT INFORMATION ==========');
+      debugPrint('Attempt Number: $_attemptNumber');
+      debugPrint('Total Attempts: $_totalAttempts');
+      debugPrint('Remaining Attempts: $_remainingAttempts');
+
+      debugPrint('Received Attempt: $receivedAttemptNumber');
+      debugPrint('Received Total: $receivedTotalNumber');
+      debugPrint('Received Remaining: $receivedRemainingNumber');
+
+      debugPrint('==========================================');
     } catch (e, stackTrace) {
       debugPrint('Start Quiz Attempt Error: $e');
       debugPrint('Stack Trace: $stackTrace');
@@ -949,6 +975,13 @@ Last XP Earned: $lastXpEarned
                                   wrongAnswers: wrongAnswers,
                                   xpPoints: xpPoints,
                                   lastXpEarned: lastXpEarned,
+                                  attemptNumber: _attemptNumber,
+                                  totalAttempts: _totalAttempts,
+                                  remainingAttempts: _remainingAttempts,
+                                  isCompleted: _isExamCompleted,
+                                  onRetry: () async {
+                                    await startQuizAttempt();
+                                  },
                                 );
                               }),
                             ),

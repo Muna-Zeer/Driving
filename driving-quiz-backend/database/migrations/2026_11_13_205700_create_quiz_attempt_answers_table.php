@@ -24,7 +24,8 @@ public function up(): void
             ->cascadeOnDelete();
 
         $table->char('selected_option', 1);
-        $table->boolean('is_correct');
+        $table->boolean('is_correct')->nullable();
+        
         $table->unsignedInteger('xp_earned')->default(0);
 
         $table->timestamp('answered_at')->useCurrent();
