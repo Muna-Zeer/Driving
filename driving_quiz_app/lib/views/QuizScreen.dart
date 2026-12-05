@@ -54,16 +54,22 @@ class _QuizScreenState extends State<QuizScreen> {
   final Map<String, String> _savedAnswers = {};
   final Map<String, bool> _answerResults = {};
 
-  bool isCompleted = false;
   bool isCompletingAttempt = false;
   int _attemptNumber = 1;
   int _totalAttempts = 3;
   int _remainingAttempts = 2;
 
+  int totalQuestions = 0;
+  int answeredQuestions = 0;
+  bool _isCompletingRequest = false;
+  bool _isAttemptCompleted = false;
+  List<QuizAttemptSummery> _attemptHistpry = [];
+  int? _selectedAttemptIndex;
+
   @override
   void initState() {
     super.initState();
-
+    _initAdminRole();
     _initializeQuiz();
   }
 
@@ -248,6 +254,7 @@ class _QuizScreenState extends State<QuizScreen> {
         // Fetch latest attempt statistics.
         if (attemptUuid != null && attemptUuid!.isNotEmpty) {
           await fetchAttemptStats();
+          await fetchQuizProgress();
         }
       } while (_refreshRequested && mounted);
     } catch (e, stackTrace) {
@@ -392,14 +399,14 @@ class _QuizScreenState extends State<QuizScreen> {
     });
 
     try {
-      final storage = const FlutterSecureStorage();
+      const storage = FlutterSecureStorage();
       final token = await storage.read(key: 'auth_token');
 
       if (token == null || token.isEmpty) {
         throw Exception('Authentication token not found.');
       }
 
-      final baseUrl = await APIService.getBaseUrl();
+      final resolvedBaseUrl = await APIService.getBaseUrl();
 
       // Send the encoded ID as a String.
       debugPrint('Encoded Question ID: $questionId');
@@ -407,7 +414,7 @@ class _QuizScreenState extends State<QuizScreen> {
 
       final response = await http.post(
         Uri.parse(
-          '$baseUrl/quiz-attempts/$attemptUuid/submit-answer',
+          '$resolvedBaseUrl/quiz-attempts/$attemptUuid/submit-answer',
         ),
         headers: {
           'Accept': 'application/json',
@@ -437,21 +444,27 @@ class _QuizScreenState extends State<QuizScreen> {
 
       setState(() {
         _savedAnswers[questionId] = selectedOptionId!;
-
         _answerResults[questionId] = data['is_correct'] == true;
-
         _answeredQuestionIds.add(questionId);
 
-        correctAnswers = data['correct_answers'] ?? 0;
-        wrongAnswers = data['wrong_answers'] ?? 0;
-        xpPoints = data['xp_points'] ?? 0;
+        correctAnswers = (data['correct_answers'] as num?)?.toInt() ?? 0;
+        wrongAnswers = (data['wrong_answers'] as num?)?.toInt() ?? 0;
+        xpPoints = (data['xp_points'] as num?)?.toInt() ?? 0;
 
-        lastXpEarned =
-            data['already_answered'] == true ? 0 : (data['xp_earned'] ?? 0);
+        lastXpEarned = data['already_answered'] == true
+            ? 0
+            : ((data['xp_earned'] as num?)?.toInt() ?? 0);
 
         isAnswerChecked = true;
         isSubmittingAnswer = false;
       });
+
+      // Complete attempt automatically when all questions are answered.
+      if (questions.isNotEmpty &&
+          _answeredQuestionIds.length >= questions.length &&
+          !_isAttemptCompleted) {
+        await completeQuizAttempt();
+      }
     } catch (e) {
       debugPrint('Submit answer error: $e');
 
@@ -482,11 +495,11 @@ class _QuizScreenState extends State<QuizScreen> {
       }
 
       // 2. Get API base URL
-      final baseUrl = await APIService.getBaseUrl();
+      final resolvedBaseUrl = await APIService.getBaseUrl();
 
       // 3. Send request
       final response = await http.post(
-        Uri.parse('$baseUrl/quiz-attempts/start'),
+        Uri.parse('$resolvedBaseUrl/quiz-attempts/start'),
         headers: {
           'Accept': 'application/json',
           'Content-Type': 'application/json',
@@ -546,16 +559,14 @@ class _QuizScreenState extends State<QuizScreen> {
       }
 
       final int receivedCorrectAnswers = parseNumber(data['correct_answers']);
-
       final int receivedWrongAnswers = parseNumber(data['wrong_answers']);
-
       final int receivedXpPoints = parseNumber(data['xp_points']);
       final int receivedAttemptNumber = parseNumber(data['attempt_number']);
-
       final int receivedTotalNumber = parseNumber(data['total_attempts']);
-
       final int receivedRemainingNumber =
           parseNumber(data['remaining_attempts']);
+      final bool completedFromServer =
+          data['status']?.toString() == 'completed';
 
       if (receivedAttemptNumber == 0 || receivedTotalNumber == 0) {
         throw Exception(
@@ -579,25 +590,24 @@ class _QuizScreenState extends State<QuizScreen> {
         xpPoints = receivedXpPoints;
         _attemptNumber = receivedAttemptNumber;
         _totalAttempts = receivedTotalNumber;
-        _remainingAttempts = receivedRemainingNumber ?? 2;
-        isCompleted = false;
+        _remainingAttempts = receivedRemainingNumber;
+        _isAttemptCompleted = completedFromServer;
+        _isCompletingRequest = false;
       });
 
       debugPrint('Attempt UUID: $attemptUuid');
       debugPrint('Correct Answers: $correctAnswers');
       debugPrint('Wrong Answers: $wrongAnswers');
       debugPrint('XP Points: $xpPoints');
-
       debugPrint('============================================');
       debugPrint('========== ATTEMPT INFORMATION ==========');
       debugPrint('Attempt Number: $_attemptNumber');
       debugPrint('Total Attempts: $_totalAttempts');
       debugPrint('Remaining Attempts: $_remainingAttempts');
-
+      debugPrint('Completed: $_isAttemptCompleted');
       debugPrint('Received Attempt: $receivedAttemptNumber');
       debugPrint('Received Total: $receivedTotalNumber');
       debugPrint('Received Remaining: $receivedRemainingNumber');
-
       debugPrint('==========================================');
     } catch (e, stackTrace) {
       debugPrint('Start Quiz Attempt Error: $e');
@@ -610,6 +620,75 @@ class _QuizScreenState extends State<QuizScreen> {
           content: Text('Unable to start quiz: $e'),
         ),
       );
+    }
+  }
+
+  Future<void> completeQuizAttempt() async {
+    debugPrint('COMPLETE UUID: $attemptUuid');
+    if (attemptUuid == null ||
+        attemptUuid!.isEmpty ||
+        _isCompletingRequest ||
+        _isAttemptCompleted) {
+      return;
+    }
+
+    setState(() {
+      _isCompletingRequest = true;
+    });
+
+    try {
+      final token = await _storage.read(key: 'auth_token');
+
+      if (token == null || token.isEmpty) {
+        throw Exception('Authentication token not found.');
+      }
+
+      final resolvedBaseUrl = await APIService.getBaseUrl();
+
+      final response = await http.post(
+        Uri.parse('$resolvedBaseUrl/quiz-attempts/$attemptUuid/complete'),
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      final decoded = jsonDecode(response.body);
+
+      debugPrint('========== COMPLETE ATTEMPT ==========');
+      debugPrint(response.body);
+      debugPrint('======================================');
+
+      if (response.statusCode != 200 || decoded['status'] != true) {
+        throw Exception(
+          decoded['message'] ?? 'Failed to complete quiz attempt.',
+        );
+      }
+
+      final data = decoded['data'];
+
+      if (!mounted) return;
+
+      setState(() {
+        _isAttemptCompleted = data['status']?.toString() == 'completed';
+        correctAnswers = (data['correct_answers'] as num?)?.toInt() ?? 0;
+        wrongAnswers = (data['wrong_answers'] as num?)?.toInt() ?? 0;
+        xpPoints = (data['xp_points'] as num?)?.toInt() ?? 0;
+        _attemptNumber = (data['attempt_number'] as num?)?.toInt() ?? 1;
+        _totalAttempts = (data['total_attempts'] as num?)?.toInt() ?? 3;
+        _remainingAttempts = (data['remaining_attempts'] as num?)?.toInt() ?? 0;
+      });
+
+      debugPrint('Attempt completed: $_isAttemptCompleted');
+      debugPrint('Remaining attempts: $_remainingAttempts');
+    } catch (e) {
+      debugPrint('Complete attempt error: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isCompletingRequest = false;
+        });
+      }
     }
   }
 
@@ -670,8 +749,10 @@ class _QuizScreenState extends State<QuizScreen> {
         return;
       }
 
+      final resolvedBaseUrl = await APIService.getBaseUrl();
+
       final response = await http.get(
-        Uri.parse('$baseUrl/quiz-attempts/$attemptUuid'),
+        Uri.parse('$resolvedBaseUrl/quiz-attempts/$attemptUuid'),
         headers: {
           'Accept': 'application/json',
           'Authorization': 'Bearer $accessToken',
@@ -692,23 +773,20 @@ class _QuizScreenState extends State<QuizScreen> {
 
       setState(() {
         correctAnswers = (data['correct_answers'] as num?)?.toInt() ?? 0;
-
         wrongAnswers = (data['wrong_answers'] as num?)?.toInt() ?? 0;
-
         xpPoints = (data['xp_points'] as num?)?.toInt() ?? 0;
-
         _attemptNumber = (data['attempt_number'] as num?)?.toInt() ?? 1;
-
         _totalAttempts = (data['total_attempts'] as num?)?.toInt() ?? 3;
-
         _remainingAttempts = (data['remaining_attempts'] as num?)?.toInt() ?? 0;
 
-        isCompleted = data['status'] == 'completed';
+        if (data['status'] != null) {
+          _isAttemptCompleted = data['status'].toString() == 'completed';
+        }
       });
 
       debugPrint('Attempt number: $_attemptNumber');
       debugPrint('Remaining: $_remainingAttempts');
-      debugPrint('Completed: $isCompleted');
+      debugPrint('Completed: $_isAttemptCompleted');
     } catch (e, stackTrace) {
       debugPrint('Fetch attempt stats error: $e');
       debugPrintStack(stackTrace: stackTrace);
@@ -719,17 +797,17 @@ class _QuizScreenState extends State<QuizScreen> {
     if (attemptUuid == null || attemptUuid!.isEmpty) return;
 
     try {
-      final storage = const FlutterSecureStorage();
+      const storage = FlutterSecureStorage();
       final token = await storage.read(key: 'auth_token');
 
       if (token == null || token.isEmpty) {
         throw Exception('Authentication token not found.');
       }
 
-      final baseUrl = await APIService.getBaseUrl();
+      final resolvedBaseUrl = await APIService.getBaseUrl();
 
       final response = await http.get(
-        Uri.parse('$baseUrl/quiz-attempts/$attemptUuid/progress'),
+        Uri.parse('$resolvedBaseUrl/quiz-attempts/$attemptUuid/progress'),
         headers: {
           'Accept': 'application/json',
           'Authorization': 'Bearer $token',
@@ -755,6 +833,7 @@ class _QuizScreenState extends State<QuizScreen> {
         throw Exception('Progress data is null.');
       }
 
+      // Restore saved answers.
       final List<dynamic> answers = data['answers'] as List<dynamic>? ?? [];
 
       final Map<String, String> restoredAnswers = {};
@@ -762,6 +841,8 @@ class _QuizScreenState extends State<QuizScreen> {
       final Set<String> restoredAnsweredIds = {};
 
       for (final item in answers) {
+        if (item is! Map) continue;
+
         final answer = Map<String, dynamic>.from(item);
 
         final questionId = answer['question_id']?.toString();
@@ -785,14 +866,25 @@ class _QuizScreenState extends State<QuizScreen> {
         }
       }
 
+      // Read attempt information.
+      final int total = (data['total_questions'] as num?)?.toInt() ?? 0;
+      final int answered = (data['answered_questions'] as num?)?.toInt() ??
+          restoredAnsweredIds.length;
+      final int correct = (data['correct_answers'] as num?)?.toInt() ?? 0;
+      final int wrong = (data['wrong_answers'] as num?)?.toInt() ?? 0;
+      final int xp = (data['xp_points'] as num?)?.toInt() ?? 0;
+      final String attemptStatus = data['status']?.toString() ?? 'in_progress';
+      final bool completed = attemptStatus == 'completed';
+
       if (!mounted) return;
 
       setState(() {
-        correctAnswers = (data['correct_answers'] as num?)?.toInt() ?? 0;
-
-        wrongAnswers = (data['wrong_answers'] as num?)?.toInt() ?? 0;
-
-        xpPoints = (data['xp_points'] as num?)?.toInt() ?? 0;
+        correctAnswers = correct;
+        wrongAnswers = wrong;
+        xpPoints = xp;
+        totalQuestions = total;
+        answeredQuestions = answered;
+        _isAttemptCompleted = completed;
 
         _savedAnswers
           ..clear()
@@ -805,16 +897,46 @@ class _QuizScreenState extends State<QuizScreen> {
         _answeredQuestionIds
           ..clear()
           ..addAll(restoredAnsweredIds);
+
+        if (questions.isNotEmpty &&
+            currentIndex >= 0 &&
+            currentIndex < questions.length) {
+          final currentQuestionId = questions[currentIndex].id;
+
+          if (currentQuestionId != null) {
+            selectedOptionId = _savedAnswers[currentQuestionId];
+            isAnswerChecked = _answeredQuestionIds.contains(currentQuestionId);
+          } else {
+            selectedOptionId = null;
+            isAnswerChecked = false;
+          }
+        }
       });
 
       debugPrint('========== RESTORED PROGRESS ==========');
+      debugPrint('Attempt UUID: $attemptUuid');
+      debugPrint('Status: $attemptStatus');
+      debugPrint('Completed: $_isAttemptCompleted');
+      debugPrint('Total questions: $totalQuestions');
+      debugPrint('Answered questions: $answeredQuestions');
+      debugPrint('Restored answer IDs: ${_savedAnswers.length}');
       debugPrint('Correct: $correctAnswers');
       debugPrint('Wrong: $wrongAnswers');
       debugPrint('XP: $xpPoints');
-      debugPrint('Saved answers: $_savedAnswers');
-      debugPrint('Answer results: $_answerResults');
-      debugPrint('Answered IDs: $_answeredQuestionIds');
       debugPrint('=======================================');
+
+      // Complete only if all questions have been answered.
+      if (totalQuestions > 0 &&
+          answered >= totalQuestions &&
+          !completed &&
+          !_isAttemptCompleted &&
+          !_isCompletingRequest) {
+        await completeQuizAttempt();
+
+        if (mounted) {
+          await fetchAttemptStats();
+        }
+      }
     } catch (e, stackTrace) {
       debugPrint('Fetch quiz progress error: $e');
       debugPrintStack(stackTrace: stackTrace);
@@ -865,6 +987,92 @@ class _QuizScreenState extends State<QuizScreen> {
     } catch (e) {
       debugPrint('Autosave error: $e');
       return false;
+    }
+  }
+
+  Future<void> _handleRetryQuiz() async {
+    if (_remainingAttempts <= 0 || _isLoading) return;
+
+    setState(() {
+      _isLoading = true;
+      _isAttemptCompleted = false;
+      _isCompletingRequest = false;
+      currentIndex = 0;
+      selectedOptionId = null;
+      isAnswerChecked = false;
+      correctAnswers = 0;
+      wrongAnswers = 0;
+      xpPoints = 0;
+      lastXpEarned = 0;
+      answeredQuestions = 0;
+      _savedAnswers.clear();
+      _answerResults.clear();
+      _answeredQuestionIds.clear();
+      _countedQuestionIndices.clear();
+      attemptUuid = null;
+    });
+
+    await _storage.delete(key: 'active_attempt_uuid_${widget.levelId}');
+    await _initializeQuiz();
+
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> fetchAttemptHistory() async {
+    try {
+      const storage = FlutterSecureStorage();
+      final token = await storage.read(key: 'auth_token');
+      if (token == null || token.isEmpty) return;
+      final baseUrl = await APIService.getBaseUrl();
+      final response = await http.get(
+          Uri.parse('$baseUrl/levels/${widget.levelId}/attempts/history'),
+          headers: {
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token'
+          });
+      if (response.statusCode != 200) return;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map || decoded['status'] != true) return;
+      final data = decoded['data'];
+      if (data is! Map) return;
+
+      final rawList = data['attempts'] as List<dynamic>? ?? [];
+      final List<QuizAttemptSummary> parsed = [];
+      for (final item in rawList) {
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+        final rawAnswers = map['answers'] as List<dynamic>? ?? [];
+        parsed.add(QuizAttemptSummery(
+          attemptUuid: map['attempt_id']?.toString() ?? "",
+          attemptNumber: (map['attempt_number'] as num?)?.toInt() ?? 1,
+          status: map['status']?.toString() ?? 'in_progress',
+          correctAnswers: (map['correct_answers'] as num?)?.toInt() ?? 0,
+          wrongAnswers: (map['wrong_answers'] as num?)?.toInt() ?? 0,
+          xpPoints: (map['xp_points'] as num?)?.toInt() ?? 0,
+          answers: rawAnswers
+              .whereType()
+              .map((a) => Map<String, dynamic>.from(a))
+              .toList(),
+        ));
+      }
+      if (mounted) return;
+      setState(() {
+        _attemptHistory = parsed;
+        if (parsed.isNotEmpty) {
+          final activeMatchIndex = parsed.indexWhere(
+            (a) => a.attemptUuid == attemptUuid,
+          );
+          _selectedAttemptIndex = activeMatchIndex >= 0
+              ? (parsed[activeMatchIndex].attemptNumber - 1).clamp(0, 2)
+              : (parsed.last.attemptNumber - 1).clamp(0, 2);
+        }
+      });
+    } catch (e) {
+      debugPrint('Fetch attempt history error: $e');
     }
   }
 
@@ -939,7 +1147,19 @@ class _QuizScreenState extends State<QuizScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Main Centered Quiz Card
+                QuizStatsHeader(
+                  correctAnswers: correctAnswers,
+                  wrongAnswers: wrongAnswers,
+                  xpPoints: xpPoints,
+                  lastXpEarned: lastXpEarned,
+                  attemptNumber: _attemptNumber,
+                  totalAttempts: _totalAttempts,
+                  remainingAttempts: _remainingAttempts,
+                  isCompleted: _isAttemptCompleted,
+                  onRetry: _remainingAttempts > 0 ? _handleRetryQuiz : null,
+                ),
+                const SizedBox(height: 12),
+
                 Container(
                   decoration: BoxDecoration(
                     color: AppColors.surface,
@@ -962,26 +1182,13 @@ class _QuizScreenState extends State<QuizScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Expanded(
-                              child: Builder(builder: (context) {
-                                return QuizStatsHeader(
-                                  correctAnswers: correctAnswers,
-                                  wrongAnswers: wrongAnswers,
-                                  xpPoints: xpPoints,
-                                  lastXpEarned: lastXpEarned,
-                                  attemptNumber: _attemptNumber,
-                                  totalAttempts: _totalAttempts,
-                                  remainingAttempts: _remainingAttempts,
-                                  isCompleted: isCompleted,
-                                  onRetry: startQuizAttempt,
-                                );
-                              }),
-                            ),
-                            if (_isAdmin)
-                              Flexible(
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  mainAxisAlignment: MainAxisAlignment.end,
+                            if (_isAdmin) ...[
+                              Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     IconButton(
                                       icon: const Icon(
@@ -989,46 +1196,44 @@ class _QuizScreenState extends State<QuizScreen> {
                                         color: AppColors.primaryGreen,
                                       ),
                                       tooltip: 'Edit question',
-                                      onPressed: () async {
-                                        await _openQuestionForm(
+                                      onPressed: () {
+                                        _openQuestionForm(
                                           question: currentQuestion,
                                         );
                                       },
                                     ),
                                     IconButton(
-                                      icon: const Icon(Icons.delete_outline,
-                                          color: Colors.red, size: 20),
-                                      tooltip: 'حذف السؤال',
-                                      onPressed: () => handleDeleteQuestion(
-                                          context, questions[currentIndex].id),
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        color: Colors.red,
+                                      ),
+                                      tooltip: 'Delete question',
+                                      onPressed: () {
+                                        handleDeleteQuestion(
+                                          context,
+                                          currentQuestion.id,
+                                        );
+                                      },
                                     ),
-                                    const SizedBox(width: 4),
                                     ElevatedButton.icon(
+                                      onPressed: () => _openQuestionForm(),
+                                      icon: const Icon(Icons.add, size: 17),
+                                      label: const Text('إضافة سؤال'),
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: AppColors.primaryGreen,
                                         foregroundColor: AppColors.textLight,
                                         elevation: 0,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 8,
-                                        ),
                                         shape: RoundedRectangleBorder(
                                           borderRadius:
                                               BorderRadius.circular(8),
                                         ),
                                       ),
-                                      onPressed: () {
-                                        _openQuestionForm();
-                                      },
-                                      icon: const Icon(Icons.add, size: 16),
-                                      label: const Text(
-                                        '  إضافة سؤال  ',
-                                        style: TextStyle(fontSize: 12),
-                                      ),
                                     ),
                                   ],
                                 ),
                               ),
+                              const SizedBox(height: 12),
+                            ],
                           ],
                         ),
                         const SizedBox(height: 20),

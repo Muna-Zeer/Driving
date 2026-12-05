@@ -339,23 +339,26 @@ class QuizAttemptController extends Controller
             ], 404);
         }
 
+        $completedCount = QuizAttempt::where('user_id', $attempt->user_id)
+            ->where('level_id', $attempt->level_id)
+            ->where('status', 'completed')
+            ->count();
+
         return response()->json([
             'status' => true,
             'message' => 'Quiz attempt retrieved successfully.',
             'data' => [
                 'attempt_id' => $attempt->uuid,
-                'correct_answers' => $attempt->correct_answers ?? 0,
-                'wrong_answers' => $attempt->wrong_answers ?? 0,
-                'xp_points' => $attempt->xp_points ?? 0,
+                'status' => $attempt->status,
+                'correct_answers' => (int) ($attempt->correct_answers ?? 0),
+                'wrong_answers' => (int) ($attempt->wrong_answers ?? 0),
+                'xp_points' => (int) ($attempt->xp_points ?? 0),
                 'attempt_number' => (int) $attempt->attempt_number,
                 'total_attempts' => 3,
+                'completed_attempts' => $completedCount,
                 'remaining_attempts' => max(
                     0,
-                    3 - QuizAttempt::where('user_id', $attempt->user_id)
-                        ->where('level_id', $attempt->level_id)
-                        ->where('status', 'completed')
-                        ->count()
-                        - ($attempt->status === 'completed' ? 0 : 1)
+                    3 - $completedCount - ($attempt->status === 'completed' ? 0 : 1)
                 ),
             ],
         ], 200);
@@ -365,7 +368,6 @@ class QuizAttemptController extends Controller
     {
         $attempt = QuizAttempt::where('uuid', $uuid)
             ->where('user_id', auth()->id())
-            ->with('answers')
             ->first();
 
         if (!$attempt) {
@@ -375,41 +377,79 @@ class QuizAttemptController extends Controller
             ], 404);
         }
 
-        // Calculate statistics from saved answers.
-        $answers = $attempt->answers;
+        // Get question IDs belonging to this level.
+        $questionIds = Question::where('level_id', $attempt->level_id)
+            ->pluck('id');
 
-        $correctAnswers = $answers->where('is_correct', true)->count();
-        $wrongAnswers = $answers->where('is_correct', false)->count();
+        $totalQuestions = $questionIds->count();
 
-        $xpPoints = $answers->sum('xp_earned');
+        // Retrieve answers using the attempt's actual database ID.
+        $answers = QuizAttemptAnswer::where('attempt_id', $attempt->id)
+            ->whereIn('question_id', $questionIds)
+            ->get();
 
-        // Synchronize attempt statistics.
-        $attempt->correct_answers = $correctAnswers;
-        $attempt->wrong_answers = $wrongAnswers;
-        $attempt->xp_points = $xpPoints;
-        $attempt->save();
+        // Count unique answered questions.
+        $answeredQuestions = $answers
+            ->pluck('question_id')
+            ->unique()
+            ->count();
 
+        // Count graded answers only.
+        $correctAnswers = $answers
+            ->filter(
+                fn($answer) =>
+                $answer->is_correct !== null &&
+                    (bool) $answer->is_correct === true
+            )
+            ->count();
+
+        $wrongAnswers = $answers
+            ->filter(
+                fn($answer) =>
+                $answer->is_correct !== null &&
+                    (bool) $answer->is_correct === false
+            )
+            ->count();
+
+        $xpPoints = (int) $answers->sum('xp_earned');
+
+
+        // Return progress without modifying the attempt.
         return response()->json([
             'status' => true,
+            'message' => 'Quiz progress retrieved successfully.',
+
             'data' => [
                 'attempt_id' => $attempt->uuid,
                 'status' => $attempt->status,
+
+                'total_questions' => $totalQuestions,
+                'answered_questions' => $answeredQuestions,
+
                 'correct_answers' => $correctAnswers,
                 'wrong_answers' => $wrongAnswers,
                 'xp_points' => $xpPoints,
 
                 'answers' => $answers->map(function ($answer) {
                     return [
-                        // Use the same ID format as Flutter's question models.
-                        'question_id' => $this->encodeId($answer->question_id),
+                        'question_id' => $this->encodeId(
+                            $answer->question_id
+                        ),
+
                         'selected_option' => $answer->selected_option,
-                        'is_correct' => (bool) $answer->is_correct,
+
+                        'is_correct' => $answer->is_correct === null
+                            ? null
+                            : (bool) $answer->is_correct,
+
                         'xp_earned' => (int) $answer->xp_earned,
                     ];
                 })->values(),
             ],
         ]);
     }
+
+
     public function saveAnswer(Request $request, string $uuid)
     {
         $validated = $request->validate([
@@ -499,119 +539,136 @@ class QuizAttemptController extends Controller
         ]);
     }
 
+
     public function completeAttempt(string $uuid)
     {
         $result = DB::transaction(function () use ($uuid) {
+            $attempt = QuizAttempt::where('uuid', $uuid)
+                ->where('user_id', auth()->id())
+                ->lockForUpdate()
+                ->first();
 
-            $attempt = QuizAttempt::where('uuid', $uuid)->where('user_id', auth()->id())->lockForUpdate()->first();
             if (!$attempt) {
                 return [
-                    'error' => 'Quiz attempt not found',
+                    'error' => 'Quiz attempt not found.',
                     'code' => 404,
                 ];
             }
+
             if ($attempt->status === 'completed') {
                 return [
-                    'error' => 'This attempt has already been completed',
-                    'code' => 422
+                    'attempt' => $attempt,
+                    'already_completed' => true,
                 ];
             }
+
             $questions = Question::where('level_id', $attempt->level_id)->get();
+
             if ($questions->isEmpty()) {
                 return [
-                    'error' => 'This level has no questions',
-                    'code' => 422
+                    'error' => 'This level has no questions.',
+                    'code' => 422,
                 ];
             }
-            $answer = QuizAttemptAnswer::where('attempt_id', $attempt->id)->get()->keyBy('question_id');
-            $unAnsweredQuestion = [];
+
+            $answers = QuizAttemptAnswer::where('attempt_id', $attempt->id)
+                ->whereIn('question_id', $questions->pluck('id'))
+                ->get()
+                ->keyBy('question_id');
+
+            $unansweredQuestions = [];
+
             foreach ($questions as $question) {
-                if (!$answer->has($question->id)) {
-                    $unAnsweredQuestion[] = $this->encodeId($question->id);
+                if (!$answers->has($question->id)) {
+                    $unansweredQuestions[] = $this->encodeId($question->id);
                 }
             }
 
+            if (!empty($unansweredQuestions)) {
+                return [
+                    'error' => 'You must answer all questions before completing the quiz.',
+                    'code' => 422,
+                    'unanswered_questions' => $unansweredQuestions,
+                ];
+            }
 
             foreach ($questions as $question) {
-                $answer = $answer->get($question->id);
+                $answer = $answers->get($question->id);
 
                 if ($answer->is_correct !== null) {
                     continue;
                 }
-                $option = Option::where('question_id', $question->id)->where('identifier', $answer->selected_option)->first();
+
+                $option = Option::where('question_id', $question->id)
+                    ->where('identifier', $answer->selected_option)
+                    ->first();
 
                 if (!$option) {
                     return [
-                        'error' => 'An answer has contained invalid answer',
+                        'error' => 'An answer contains an invalid option.',
                         'code' => 422,
                         'question_id' => $this->encodeId($question->id),
                     ];
                 }
-                $isCorrect = (bool)$option->is_correct;
+
+                $isCorrect = (bool) $option->is_correct;
+
                 $answer->is_correct = $isCorrect;
                 $answer->xp_earned = $isCorrect ? 10 : 0;
                 $answer->save();
             }
+
             $stats = QuizAttemptAnswer::where('attempt_id', $attempt->id)
                 ->whereIn('question_id', $questions->pluck('id'))
-                ->selectRaw(
-                    'COALESCE(SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END), 0) AS correct_answers'
-                )
-                ->selectRaw(
-                    'COALESCE(SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END), 0) AS wrong_answers'
-                )
-                ->selectRaw(
-                    'COALESCE(SUM(xp_earned), 0) AS xp_points'
-                )
+                ->selectRaw('COALESCE(SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END), 0) AS correct_answers')
+                ->selectRaw('COALESCE(SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END), 0) AS wrong_answers')
+                ->selectRaw('COALESCE(SUM(xp_earned), 0) AS xp_points')
                 ->first();
 
             $attempt->correct_answers = (int) $stats->correct_answers;
             $attempt->wrong_answers = (int) $stats->wrong_answers;
             $attempt->xp_points = (int) $stats->xp_points;
-            $attempt->stats = 'completed';
+            $attempt->status = 'completed';
             $attempt->completed_at = now();
             $attempt->save();
 
             return [
-                'attempt' => $attempt
+                'attempt' => $attempt,
+                'already_completed' => false,
             ];
         });
+
         if (isset($result['error'])) {
             return response()->json([
                 'status' => false,
                 'message' => $result['error'],
-                'data' =>
-                [
+                'data' => [
                     'unanswered_questions' => $result['unanswered_questions'] ?? [],
                     'question_id' => $result['question_id'] ?? null,
-
                 ],
-                $result['code']
-            ]);
+            ], $result['code']);
         }
 
         $attempt = $result['attempt'];
 
-        // Count all attempts belonging to this user and level.
-        $totalAttempts = QuizAttempt::where('user_id', $attempt->user_id)
+        $completedAttempts = QuizAttempt::where('user_id', $attempt->user_id)
             ->where('level_id', $attempt->level_id)
+            ->where('status', 'completed')
             ->count();
 
-        $remainingAttempts = max(0, 3 - $totalAttempts);
+        $remainingAttempts = max(0, 3 - $completedAttempts);
 
         return response()->json([
             'status' => true,
-            'message' => 'Quiz attempt completed successfully.',
+            'message' => $result['already_completed']
+                ? 'This quiz attempt was already completed.'
+                : 'Quiz attempt completed successfully.',
             'data' => [
                 'attempt_id' => $attempt->uuid,
-
-                // Attempt information
                 'attempt_number' => (int) $attempt->attempt_number,
                 'total_attempts' => 3,
-                'completed_attempts' => $totalAttempts,
+                'completed_attempts' => $completedAttempts,
                 'remaining_attempts' => $remainingAttempts,
-
-                // Exam results
                 'status' => $attempt->status,
                 'correct_answers' => (int) $attempt->correct_answers,
                 'wrong_answers' => (int) $attempt->wrong_answers,
@@ -620,20 +677,54 @@ class QuizAttemptController extends Controller
             ],
         ]);
     }
-    public function getAttemptHistory($levelId)
+
+    public function getAttemptHistory(string $levelId)
     {
+        $decodedLevelId = $this->decodeId($levelId);
+
+        if (!$decodedLevelId || !is_numeric($decodedLevelId)) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Invalid level ID.',
+            ], 422);
+        }
+
         $attempts = QuizAttempt::where('user_id', auth()->id())
-            ->where('level_id', $levelId)
-            ->with('answers')
-            ->orderBy('attempt_number')
+            ->where('level_id', $decodedLevelId)
+            ->with(['answers'])
+            ->orderBy('attempt_number', 'asc')
             ->get();
+
+        $completedCount = $attempts->where('status', 'completed')->count();
+
         return response()->json([
             'status' => true,
+            'message' => 'Attempt history retrieved successfully.',
             'data' => [
-                'total_attempts' => $attempts->count(),
-                'remaining_attempts' =>
-                max(0, 3 - $attempts->count()),
-                'attempts' => $attempts,
+                'total_attempts' => 3,
+                'completed_attempts' => $completedCount,
+                'remaining_attempts' => max(0, 3 - $completedCount),
+                'attempts' => $attempts->map(function ($attempt) {
+                    return [
+                        'attempt_id' => $attempt->uuid,
+                        'attempt_number' => (int) $attempt->attempt_number,
+                        'status' => $attempt->status,
+                        'correct_answers' => (int) $attempt->correct_answers,
+                        'wrong_answers' => (int) $attempt->wrong_answers,
+                        'xp_points' => (int) $attempt->xp_points,
+                        'completed_at' => $attempt->completed_at,
+                        'answers' => $attempt->answers->map(function ($answer) {
+                            return [
+                                'question_id' => $this->encodeId($answer->question_id),
+                                'selected_option' => $answer->selected_option,
+                                'is_correct' => $answer->is_correct === null
+                                    ? null
+                                    : (bool) $answer->is_correct,
+                                'xp_earned' => (int) $answer->xp_earned,
+                            ];
+                        })->values(),
+                    ];
+                })->values(),
             ],
         ]);
     }

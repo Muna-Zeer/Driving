@@ -1,5 +1,25 @@
 import 'package:flutter/material.dart';
 
+class QuizAttemptSummary {
+  final String attemptUuid;
+  final int attemptNumber;
+  final String status;
+  final int correctAnswers;
+  final int wrongAnswers;
+  final int xpPoints;
+  final List<dynamic> answers;
+
+  const QuizAttemptSummary({
+    required this.attemptUuid,
+    required this.attemptNumber,
+    required this.status,
+    required this.correctAnswers,
+    required this.wrongAnswers,
+    required this.xpPoints,
+    required this.answers,
+  });
+}
+
 class QuizStatsHeader extends StatelessWidget {
   final int correctAnswers;
   final int wrongAnswers;
@@ -8,10 +28,14 @@ class QuizStatsHeader extends StatelessWidget {
 
   final int attemptNumber;
   final int totalAttempts;
-  final int remainingAttempts;
+  final int? remainingAttempts;
 
   final bool isCompleted;
   final VoidCallback? onRetry;
+  final ValueChanged<int>? onSelectAttempt;
+  final int? selectedAttemptIndex;
+  final Set<int> availableAttemptIndices;
+  final TextDirection? textDirection;
 
   const QuizStatsHeader({
     super.key,
@@ -21,18 +45,100 @@ class QuizStatsHeader extends StatelessWidget {
     required this.lastXpEarned,
     this.attemptNumber = 1,
     this.totalAttempts = 3,
-    this.remainingAttempts = 2,
+    this.remainingAttempts,
     this.isCompleted = false,
     this.onRetry,
+    this.onSelectAttempt,
+    this.selectedAttemptIndex,
+    this.availableAttemptIndices = const {0},
+    this.textDirection = TextDirection.ltr,
   });
 
-  // CARD 1: Exam Attempts
-  Widget _buildAttemptCard() {
-    final completedAttempts = attemptNumber > 0 ? attemptNumber - 1 : 0;
+  int get _completedAttempts {
+    if (totalAttempts <= 0) return 0;
+    final raw = isCompleted ? attemptNumber : attemptNumber - 1;
+    return raw.clamp(0, totalAttempts);
+  }
 
-    final progress = totalAttempts > 0
-        ? (completedAttempts / totalAttempts).clamp(0.0, 1.0)
-        : 0.0;
+  int get _effectiveRemainingAttempts {
+    if (totalAttempts <= 0) return 0;
+    if (remainingAttempts != null) {
+      return remainingAttempts!.clamp(0, totalAttempts);
+    }
+    return (totalAttempts - _completedAttempts).clamp(0, totalAttempts);
+  }
+
+  Widget _buildSegmentedAttemptBar(int completed) {
+    final slots = totalAttempts > 0 ? totalAttempts : 3;
+    final activeSlot =
+        (selectedAttemptIndex ?? (attemptNumber - 1)).clamp(0, slots - 1);
+
+    return Row(
+      children: List.generate(slots, (index) {
+        final isAttemptCompleted = index < completed;
+        final isSelected = index == activeSlot;
+        final existsInHistory = availableAttemptIndices.contains(index);
+
+        Color barColor;
+        if (isAttemptCompleted) {
+          barColor = Colors.green.shade600;
+        } else if (existsInHistory) {
+          barColor = Colors.blue.shade500;
+        } else {
+          barColor = Colors.grey.shade200;
+        }
+
+        return Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(
+              right: index < slots - 1 ? 6 : 0,
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: existsInHistory && onSelectAttempt != null
+                  ? () => onSelectAttempt!(index)
+                  : null,
+              child: Column(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    height: isSelected ? 9 : 7,
+                    decoration: BoxDecoration(
+                      color: barColor,
+                      borderRadius: BorderRadius.circular(10),
+                      border: isSelected
+                          ? Border.all(
+                              color: Colors.blue.shade900,
+                              width: 1.5,
+                            )
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '#${index + 1}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight:
+                          isSelected ? FontWeight.bold : FontWeight.w500,
+                      color: existsInHistory
+                          ? (isSelected ? Colors.blue.shade800 : Colors.black87)
+                          : Colors.black38,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildAttemptCard() {
+    final completed = _completedAttempts;
+    final remaining = _effectiveRemainingAttempts;
+    final bool canRetry = remaining > 0 && onRetry != null;
 
     return Card(
       elevation: 2,
@@ -62,20 +168,16 @@ class QuizStatsHeader extends StatelessWidget {
                 ),
                 const Spacer(),
                 Text(
-                  '$remainingAttempts remaining',
+                  '$remaining remaining',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    color: remainingAttempts > 0
-                        ? Colors.green.shade700
-                        : Colors.red,
+                    color: remaining > 0 ? Colors.green.shade700 : Colors.red,
                   ),
                 ),
               ],
             ),
-
             const SizedBox(height: 15),
-
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -89,7 +191,7 @@ class QuizStatsHeader extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '$completedAttempts/$totalAttempts completed',
+                  '$completed/$totalAttempts completed',
                   style: const TextStyle(
                     color: Colors.black54,
                     fontSize: 12,
@@ -97,70 +199,37 @@ class QuizStatsHeader extends StatelessWidget {
                 ),
               ],
             ),
-
-            const SizedBox(height: 9),
-
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 7,
-                backgroundColor: Colors.grey.shade200,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  Colors.green.shade600,
+            const SizedBox(height: 10),
+            _buildSegmentedAttemptBar(completed),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: canRetry ? onRetry : null,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(
+                  remaining > 0
+                      ? 'Retry Exam ($remaining remaining)'
+                      : 'No Attempts Remaining',
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green.shade700,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: Colors.grey.shade300,
+                  disabledForegroundColor: Colors.grey.shade600,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
                 ),
               ),
             ),
-
-            // Retry button
-            if (isCompleted) ...[
-              const SizedBox(height: 15),
-              if (remainingAttempts > 0)
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: onRetry,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: Text(
-                      'Retry Exam (${remainingAttempts} remaining)',
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green.shade700,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 13,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                    ),
-                  ),
-                )
-              else
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: const Text(
-                    'You have used all your exam attempts.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.orange,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
           ],
         ),
       ),
     );
   }
 
-  // Individual statistic
   Widget _buildStat({
     required IconData icon,
     required Color color,
@@ -169,16 +238,11 @@ class QuizStatsHeader extends StatelessWidget {
   }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(
-          vertical: 13,
-          horizontal: 5,
-        ),
+        padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 5),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.09),
+          color: color.withValues(alpha: 0.09),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: color.withOpacity(0.18),
-          ),
+          border: Border.all(color: color.withValues(alpha: 0.18)),
         ),
         child: Column(
           children: [
@@ -218,7 +282,6 @@ class QuizStatsHeader extends StatelessWidget {
     );
   }
 
-  // CARD 2: Quiz Statistics
   Widget _buildStatisticsCard() {
     return Card(
       elevation: 2,
@@ -231,7 +294,7 @@ class QuizStatsHeader extends StatelessWidget {
         child: Column(
           children: [
             const Align(
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: Text(
                 'Your Performance',
                 style: TextStyle(
@@ -303,13 +366,22 @@ class QuizStatsHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildAttemptCard(),
         const SizedBox(height: 10),
         _buildStatisticsCard(),
       ],
+    );
+
+    if (textDirection == null) {
+      return content;
+    }
+
+    return Directionality(
+      textDirection: textDirection!,
+      child: content,
     );
   }
 }

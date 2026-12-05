@@ -18,7 +18,7 @@ return new class extends Migration
             $table->timestamp('email_verified_at')->nullable();
            $table->string('password')->nullable();
             $table->string('device_id')->unique()->nullable(); 
-            $table->enum('role', ['guest', 'admin', 'super_admin'])->default('guest');
+            $table->enum('role', ['guest', 'student','admin', 'super_admin'])->default('guest');
             $table->rememberToken();
             $table->timestamps();
         });
