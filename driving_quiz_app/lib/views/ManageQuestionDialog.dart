@@ -204,7 +204,7 @@ class _ManageQuestionDialogState extends State<ManageQuestionDialog> {
     if (!selected && _selectedLocales.length == 1) {
       _showMessage(_activeLocale == FormLocale.ar
           ? 'يجب اختيار لغة واحدة على الأقل.'
-          : 'Select at least one language.');
+          : 'Select at least one language. either English or Arabic ');
       return;
     }
 
@@ -253,7 +253,7 @@ class _ManageQuestionDialogState extends State<ManageQuestionDialog> {
           setState(() {});
           _showMessage(locale == FormLocale.ar
               ? 'يرجى إدخال جميع الخيارات باللغة العربية.'
-              : 'Please enter all four options in English.');
+              : 'Please enter all four options in English. without misign any fieldsfrom your form ');
           return false;
         }
       }
@@ -353,6 +353,7 @@ class _ManageQuestionDialogState extends State<ManageQuestionDialog> {
       debugPrintStack(stackTrace: stackTrace);
       if (mounted) _showMessage('Error saving question: $error');
     } finally {
+
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
@@ -416,7 +417,7 @@ class _ManageQuestionDialogState extends State<ManageQuestionDialog> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  tooltip: 'Choose from image library',
+                  tooltip: 'Choose from image library the suitable image for your question and can choose an image for their options ',
                   onPressed: () => _selectImage(controller),
                   icon: const Icon(
                     Icons.photo_library_outlined,
@@ -515,7 +516,7 @@ class _ManageQuestionDialogState extends State<ManageQuestionDialog> {
           Text(
             _activeLocale == FormLocale.ar
                 ? 'أدخل السؤال والخيارات باللغة العربية.'
-                : 'Enter the question and options in English.',
+                : 'Enter the question and options in English for your question .',
             style: const TextStyle(
               color: AppColors.textSecondary,
               fontSize: 12,

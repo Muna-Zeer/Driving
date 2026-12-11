@@ -122,7 +122,9 @@ class QuizStatsHeader extends StatelessWidget {
                       fontWeight:
                           isSelected ? FontWeight.bold : FontWeight.w500,
                       color: existsInHistory
-                          ? (isSelected ? Colors.blue.shade800 : Colors.black87)
+                          ? (isSelected
+                              ? Colors.blue.shade800
+                              : Colors.black87)
                           : Colors.black38,
                     ),
                   ),

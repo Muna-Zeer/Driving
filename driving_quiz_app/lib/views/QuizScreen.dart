@@ -8,6 +8,7 @@ import 'package:driving_quiz_app/widgets/AppColors.dart';
 import 'package:driving_quiz_app/widgets/CustomResponsiveNavbar.dart';
 import 'package:driving_quiz_app/widgets/drivingAlerts.dart';
 import 'package:driving_quiz_app/widgets/quiz_stats_header.dart';
+// import 'package:driving_quiz_app/widgets/quizAttempts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -61,10 +62,10 @@ class _QuizScreenState extends State<QuizScreen> {
 
   int totalQuestions = 0;
   int answeredQuestions = 0;
+  List<QuizAttemptSummary> _attemptHistory = [];
+  int? _selectedAttemptIndex;
   bool _isCompletingRequest = false;
   bool _isAttemptCompleted = false;
-  List<QuizAttemptSummery> _attemptHistpry = [];
-  int? _selectedAttemptIndex;
 
   @override
   void initState() {
@@ -87,6 +88,7 @@ class _QuizScreenState extends State<QuizScreen> {
 
       // Restore previously saved answers and statistics.
       await fetchQuizProgress();
+      await fetchAttemptHistory();
     } catch (e) {
       debugPrint('Quiz initialization error: $e');
     }
@@ -484,20 +486,14 @@ class _QuizScreenState extends State<QuizScreen> {
 
   Future<void> startQuizAttempt() async {
     try {
-      debugPrint('========== START / RESUME ATTEMPT ==========');
-
-      // 1. Get authentication token
       const storage = FlutterSecureStorage();
       final token = await storage.read(key: 'auth_token');
-
       if (token == null || token.isEmpty) {
         throw Exception('Authentication token not found.');
       }
 
-      // 2. Get API base URL
       final resolvedBaseUrl = await APIService.getBaseUrl();
 
-      // 3. Send request
       final response = await http.post(
         Uri.parse('$resolvedBaseUrl/quiz-attempts/start'),
         headers: {
@@ -510,116 +506,83 @@ class _QuizScreenState extends State<QuizScreen> {
         }),
       );
 
-      debugPrint('Status Code: ${response.statusCode}');
-      debugPrint('Response Body: ${response.body}');
+      debugPrint('Start Attempt Status: ${response.statusCode}');
+      debugPrint('Start Attempt Body: ${response.body}');
 
-      // 4. Decode JSON safely
       final dynamic decodedJson = jsonDecode(response.body);
+      if (decodedJson is! Map) return;
+      final Map<String, dynamic> decoded =
+          Map<String, dynamic>.from(decodedJson);
 
-      if (decodedJson is! Map<String, dynamic>) {
-        throw Exception('Invalid server response format.');
-      }
-
-      final Map<String, dynamic> decoded = decodedJson;
-
-      if (response.statusCode != 200 && response.statusCode != 201) {
-        throw Exception(
-          decoded['message']?.toString() ?? 'Failed to start quiz attempt.',
-        );
-      }
-
-      if (decoded['status'] != true) {
-        throw Exception(
-          decoded['message']?.toString() ?? 'Unable to start quiz attempt.',
-        );
-      }
-
-      // 5. Validate data
-      final dynamic rawData = decoded['data'];
-
-      if (rawData is! Map) {
-        throw Exception('Attempt data is missing or invalid.');
-      }
-
-      final Map<String, dynamic> data = Map<String, dynamic>.from(rawData);
-
-      final dynamic rawAttemptId = data['attempt_id'];
-
-      if (rawAttemptId == null || rawAttemptId.toString().trim().isEmpty) {
-        throw Exception('Attempt UUID was not returned.');
-      }
-
-      final String receivedAttemptUuid = rawAttemptId.toString();
-
-      // 6. Convert statistics safely
       int parseNumber(dynamic value) {
         if (value is int) return value;
         if (value is num) return value.toInt();
         return int.tryParse(value?.toString() ?? '') ?? 0;
       }
 
-      final int receivedCorrectAnswers = parseNumber(data['correct_answers']);
-      final int receivedWrongAnswers = parseNumber(data['wrong_answers']);
-      final int receivedXpPoints = parseNumber(data['xp_points']);
+      final Map<String, dynamic> data = decoded['data'] is Map
+          ? Map<String, dynamic>.from(decoded['data'])
+          : <String, dynamic>{};
+
       final int receivedAttemptNumber = parseNumber(data['attempt_number']);
       final int receivedTotalNumber = parseNumber(data['total_attempts']);
       final int receivedRemainingNumber =
           parseNumber(data['remaining_attempts']);
-      final bool completedFromServer =
-          data['status']?.toString() == 'completed';
 
-      if (receivedAttemptNumber == 0 || receivedTotalNumber == 0) {
-        throw Exception(
-          'Attempt information is missing from the server response.',
+      final bool attemptsExceeded = decoded['status'] != true ||
+          response.statusCode == 403 ||
+          response.statusCode == 409 ||
+          response.statusCode == 422 ||
+          receivedAttemptNumber == 0;
+
+      if (attemptsExceeded) {
+        await fetchAttemptHistory();
+        if (!mounted) return;
+        setState(() {
+          _remainingAttempts = 0;
+          if (_attemptHistory.isNotEmpty) {
+            final lastAttempt = _attemptHistory.last;
+            final slot = (lastAttempt.attemptNumber - 1).clamp(0, 2);
+            _selectAttemptHistory(slot);
+            _isAttemptCompleted = true;
+          }
+        });
+        return;
+      }
+
+      final String? receivedAttemptUuid = data['attempt_id']?.toString();
+      if (receivedAttemptUuid != null && receivedAttemptUuid.isNotEmpty) {
+        await storage.write(
+          key: 'active_attempt_uuid_${widget.levelId}',
+          value: receivedAttemptUuid,
         );
       }
 
-      // 7. Store UUID locally
-      await storage.write(
-        key: 'active_attempt_uuid_${widget.levelId}',
-        value: receivedAttemptUuid,
-      );
-
-      // 8. Update screen state
       if (!mounted) return;
 
       setState(() {
-        attemptUuid = receivedAttemptUuid;
-        correctAnswers = receivedCorrectAnswers;
-        wrongAnswers = receivedWrongAnswers;
-        xpPoints = receivedXpPoints;
+        if (receivedAttemptUuid != null && receivedAttemptUuid.isNotEmpty) {
+          attemptUuid = receivedAttemptUuid;
+        }
         _attemptNumber = receivedAttemptNumber;
-        _totalAttempts = receivedTotalNumber;
+        _totalAttempts = receivedTotalNumber > 0 ? receivedTotalNumber : 3;
         _remainingAttempts = receivedRemainingNumber;
-        _isAttemptCompleted = completedFromServer;
+        _isAttemptCompleted = data['status']?.toString() == 'completed';
         _isCompletingRequest = false;
-      });
 
-      debugPrint('Attempt UUID: $attemptUuid');
-      debugPrint('Correct Answers: $correctAnswers');
-      debugPrint('Wrong Answers: $wrongAnswers');
-      debugPrint('XP Points: $xpPoints');
-      debugPrint('============================================');
-      debugPrint('========== ATTEMPT INFORMATION ==========');
-      debugPrint('Attempt Number: $_attemptNumber');
-      debugPrint('Total Attempts: $_totalAttempts');
-      debugPrint('Remaining Attempts: $_remainingAttempts');
-      debugPrint('Completed: $_isAttemptCompleted');
-      debugPrint('Received Attempt: $receivedAttemptNumber');
-      debugPrint('Received Total: $receivedTotalNumber');
-      debugPrint('Received Remaining: $receivedRemainingNumber');
-      debugPrint('==========================================');
+        if (data.containsKey('correct_answers')) {
+          correctAnswers = parseNumber(data['correct_answers']);
+        }
+        if (data.containsKey('wrong_answers')) {
+          wrongAnswers = parseNumber(data['wrong_answers']);
+        }
+        if (data.containsKey('xp_points')) {
+          xpPoints = parseNumber(data['xp_points']);
+        }
+      });
     } catch (e, stackTrace) {
       debugPrint('Start Quiz Attempt Error: $e');
-      debugPrint('Stack Trace: $stackTrace');
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to start quiz: $e'),
-        ),
-      );
+      debugPrintStack(stackTrace: stackTrace);
     }
   }
 
@@ -997,6 +960,7 @@ class _QuizScreenState extends State<QuizScreen> {
       _isLoading = true;
       _isAttemptCompleted = false;
       _isCompletingRequest = false;
+      _selectedAttemptIndex = null;
       currentIndex = 0;
       selectedOptionId = null;
       isAnswerChecked = false;
@@ -1014,66 +978,161 @@ class _QuizScreenState extends State<QuizScreen> {
 
     await _storage.delete(key: 'active_attempt_uuid_${widget.levelId}');
     await _initializeQuiz();
+    await fetchAttemptHistory();
 
     if (mounted) {
-      setState(() {
-        _isLoading = false;
-      });
+      setState(() => _isLoading = false);
     }
   }
 
   Future<void> fetchAttemptHistory() async {
+    debugPrint('CALLING FETCH ATTEMPT HISTORY');
     try {
       const storage = FlutterSecureStorage();
       final token = await storage.read(key: 'auth_token');
       if (token == null || token.isEmpty) return;
+
       final baseUrl = await APIService.getBaseUrl();
       final response = await http.get(
-          Uri.parse('$baseUrl/levels/${widget.levelId}/attempts/history'),
-          headers: {
-            'Accept': 'application/json',
-            'Authorization': 'Bearer $token'
-          });
+        Uri.parse('$baseUrl/levels/${widget.levelId}/attempts/history'),
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      debugPrint('Attempt history status: ${response.statusCode}');
+      debugPrint('Attempt history body: ${response.body}');
+
       if (response.statusCode != 200) return;
+
       final decoded = jsonDecode(response.body);
       if (decoded is! Map || decoded['status'] != true) return;
+
       final data = decoded['data'];
       if (data is! Map) return;
 
       final rawList = data['attempts'] as List<dynamic>? ?? [];
       final List<QuizAttemptSummary> parsed = [];
+
       for (final item in rawList) {
         if (item is! Map) continue;
         final map = Map<String, dynamic>.from(item);
         final rawAnswers = map['answers'] as List<dynamic>? ?? [];
-        parsed.add(QuizAttemptSummery(
-          attemptUuid: map['attempt_id']?.toString() ?? "",
-          attemptNumber: (map['attempt_number'] as num?)?.toInt() ?? 1,
-          status: map['status']?.toString() ?? 'in_progress',
-          correctAnswers: (map['correct_answers'] as num?)?.toInt() ?? 0,
-          wrongAnswers: (map['wrong_answers'] as num?)?.toInt() ?? 0,
-          xpPoints: (map['xp_points'] as num?)?.toInt() ?? 0,
-          answers: rawAnswers
-              .whereType()
-              .map((a) => Map<String, dynamic>.from(a))
-              .toList(),
-        ));
+
+        parsed.add(
+          QuizAttemptSummary(
+            attemptUuid: map['attempt_id']?.toString() ?? '',
+            attemptNumber: (map['attempt_number'] as num?)?.toInt() ?? 1,
+            status: map['status']?.toString() ?? 'in_progress',
+            correctAnswers: (map['correct_answers'] as num?)?.toInt() ?? 0,
+            wrongAnswers: (map['wrong_answers'] as num?)?.toInt() ?? 0,
+            xpPoints: (map['xp_points'] as num?)?.toInt() ?? 0,
+            answers: rawAnswers
+                .whereType()
+                .map((a) => Map<String, dynamic>.from(a))
+                .toList(),
+          ),
+        );
       }
-      if (mounted) return;
+
+      if (!mounted) return;
+
+      final int? historyTotal = (data['total_attempts'] as num?)?.toInt();
+      final int? historyRemaining =
+          (data['remaining_attempts'] as num?)?.toInt();
+
       setState(() {
         _attemptHistory = parsed;
+
+        if (historyTotal != null && historyTotal > 0) {
+          _totalAttempts = historyTotal;
+        }
+        if (historyRemaining != null) {
+          _remainingAttempts = historyRemaining;
+        }
+
         if (parsed.isNotEmpty) {
           final activeMatchIndex = parsed.indexWhere(
             (a) => a.attemptUuid == attemptUuid,
           );
-          _selectedAttemptIndex = activeMatchIndex >= 0
-              ? (parsed[activeMatchIndex].attemptNumber - 1).clamp(0, 2)
-              : (parsed.last.attemptNumber - 1).clamp(0, 2);
+          final selectedSummary =
+              activeMatchIndex >= 0 ? parsed[activeMatchIndex] : parsed.last;
+
+          _selectedAttemptIndex =
+              (selectedSummary.attemptNumber - 1).clamp(0, _totalAttempts - 1);
         }
       });
     } catch (e) {
       debugPrint('Fetch attempt history error: $e');
     }
+  }
+
+  void _selectAttemptHistory(int slotIndex) {
+    final targetAttemptNumber = slotIndex + 1;
+
+    QuizAttemptSummary? match;
+    for (final attempt in _attemptHistory) {
+      if (attempt.attemptNumber == targetAttemptNumber) {
+        match = attempt;
+        break;
+      }
+    }
+
+    if (match == null && slotIndex >= 0 && slotIndex < _attemptHistory.length) {
+      match = _attemptHistory[slotIndex];
+    }
+
+    if (match == null) return;
+
+    final selected = match;
+    final Map<String, String> restoredAnswers = {};
+    final Map<String, bool> restoredResults = {};
+    final Set<String> restoredAnsweredIds = {};
+
+    for (final ans in selected.answers) {
+      final qId = ans['question_id']?.toString();
+      final opt = ans['selected_option']?.toString();
+      if (qId == null || qId.isEmpty || opt == null || opt.isEmpty) continue;
+
+      restoredAnswers[qId] = opt;
+      restoredAnsweredIds.add(qId);
+      if (ans['is_correct'] != null) {
+        restoredResults[qId] =
+            ans['is_correct'] == true || ans['is_correct'] == 1;
+      }
+    }
+
+    setState(() {
+      _selectedAttemptIndex = slotIndex;
+      attemptUuid = selected.attemptUuid;
+      _attemptNumber = targetAttemptNumber;
+      _isAttemptCompleted = selected.status == 'completed';
+      correctAnswers = selected.correctAnswers;
+      wrongAnswers = selected.wrongAnswers;
+      xpPoints = selected.xpPoints;
+      lastXpEarned = 0;
+
+      _savedAnswers
+        ..clear()
+        ..addAll(restoredAnswers);
+      _answerResults
+        ..clear()
+        ..addAll(restoredResults);
+      _answeredQuestionIds
+        ..clear()
+        ..addAll(restoredAnsweredIds);
+
+      if (questions.isNotEmpty &&
+          currentIndex >= 0 &&
+          currentIndex < questions.length) {
+        final currentQId = questions[currentIndex].id;
+        selectedOptionId =
+            currentQId != null ? _savedAnswers[currentQId] : null;
+        isAnswerChecked =
+            currentQId != null && _answeredQuestionIds.contains(currentQId);
+      }
+    });
   }
 
   @override
@@ -1136,6 +1195,14 @@ class _QuizScreenState extends State<QuizScreen> {
 
     final currentQuestion = questions[currentIndex];
 
+    final Set<int> availableSlots = {};
+    for (int i = 0; i < _attemptHistory.length; i++) {
+      availableSlots.add(i);
+      final numSlot = _attemptHistory[i].attemptNumber - 1;
+      if (numSlot >= 0 && numSlot < _totalAttempts) {
+        availableSlots.add(numSlot);
+      }
+    }
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: const CustomResponsiveNavbar(),
@@ -1156,7 +1223,10 @@ class _QuizScreenState extends State<QuizScreen> {
                   totalAttempts: _totalAttempts,
                   remainingAttempts: _remainingAttempts,
                   isCompleted: _isAttemptCompleted,
-                  onRetry: _remainingAttempts > 0 ? _handleRetryQuiz : null,
+                  selectedAttemptIndex: _selectedAttemptIndex,
+                  availableAttemptIndices: availableSlots,
+                  onSelectAttempt: _selectAttemptHistory,
+                  onRetry: _handleRetryQuiz,
                 ),
                 const SizedBox(height: 12),
 
