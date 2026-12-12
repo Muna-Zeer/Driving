@@ -108,7 +108,7 @@ class QuizStatsHeader extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                       border: isSelected
                           ? Border.all(
-                              color: Colors.blue.shade900,
+                              color: const Color.fromARGB(255, 208, 225, 249),
                               width: 1.5,
                             )
                           : null,
@@ -123,7 +123,7 @@ class QuizStatsHeader extends StatelessWidget {
                           isSelected ? FontWeight.bold : FontWeight.w500,
                       color: existsInHistory
                           ? (isSelected
-                              ? Colors.blue.shade800
+                              ? const Color.fromARGB(255, 173, 198, 228)
                               : Colors.black87)
                           : Colors.black38,
                     ),

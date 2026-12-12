@@ -1591,7 +1591,35 @@ class _QuizScreenState extends State<QuizScreen> {
                     runSpacing: 5,
                     children: List.generate(questions.length, (index) {
                       final bool isSelected = currentIndex == index;
+                      final String? questionId = questions[index].id;
+                      final bool? isCorrect = questionId != null
+                          ? _answerResults[questionId]
+                          : null;
 
+                      Color fillColor;
+                      Color borderColor;
+                      Color textColor;
+                      if (isCorrect == true) {
+                        fillColor = AppColors.secondarySage;
+                        borderColor = isSelected
+                            ? Colors.green.shade300
+                            : Colors.green.shade200;
+                        textColor = Colors.white;
+                      } else if (isCorrect == false) {
+                        fillColor = const Color.fromARGB(255, 246, 151, 151);
+                        borderColor = isSelected
+                            ? Colors.red.shade300
+                            : Colors.red.shade200;
+                        textColor = Colors.white;
+                      } else if (isSelected) {
+                        fillColor = AppColors.primaryGreen;
+                        borderColor = AppColors.primaryGreen;
+                        textColor = AppColors.textLight;
+                      } else {
+                        fillColor = AppColors.surface;
+                        borderColor = AppColors.border;
+                        textColor = AppColors.textPrimary;
+                      }
                       return GestureDetector(
                         onTap: isSubmittingAnswer
                             ? null
@@ -1601,21 +1629,16 @@ class _QuizScreenState extends State<QuizScreen> {
                           height: 48,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: isSelected
-                                ? AppColors.primaryGreen
-                                : AppColors.surface,
+                            color: fillColor,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: isSelected
-                                  ? AppColors.primaryGreen
-                                  : AppColors.border,
-                              width: 1,
+                              color: borderColor,
+                              width: isSelected ? 2 : 1,
                             ),
                             boxShadow: [
                               if (isSelected)
                                 BoxShadow(
-                                  color:
-                                      AppColors.primaryGreen.withOpacity(0.2),
+                                  color: fillColor.withValues(alpha: 0.25),
                                   blurRadius: 5,
                                   offset: const Offset(0, 2),
                                 ),
