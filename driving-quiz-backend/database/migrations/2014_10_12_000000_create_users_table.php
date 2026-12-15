@@ -16,9 +16,26 @@ return new class extends Migration
             $table->string('name');
             $table->string('email')->unique();
             $table->timestamp('email_verified_at')->nullable();
-           $table->string('password')->nullable();
-            $table->string('device_id')->unique()->nullable(); 
-            $table->enum('role', ['guest', 'student','admin', 'super_admin'])->default('guest');
+            $table->string('password')->nullable();
+            $table->string('device_id')->unique()->nullable();
+            $table->enum('role', ['guest', 'student', 'trainer', 'admin', 'super_admin'])->default('guest');
+            $table->string('phone')->nullable();
+            $table->string('avatar')->nullable();
+            $table->string('driving_school_name')->nullable();
+            $table->string('license_category')->nullable();
+
+            $table->string('trainer_id')->nullable()->constrained('users')->nullable();
+            $table->string('car_make_model')->nullable();
+            $table->string('car_plate_number')->nullable();
+            $table->string('transmission_type')->nullable();
+            $table->string('cars_count')->nullable();
+
+            // Health progress
+            $table->boolean('has_sickness')->default(false);
+            $table->text('health_notes')->nullable();
+            $table->unsignedInteger('completed_lessons')->default(0);
+            $table->unsignedInteger('total_lessons')->default(28);
+            $table->unsignedInteger('xp_points')->default(28);
             $table->rememberToken();
             $table->timestamps();
         });
