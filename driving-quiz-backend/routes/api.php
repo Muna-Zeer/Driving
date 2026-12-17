@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\LevelController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\Api\QuestionController;
 use App\Http\Controllers\Api\QuizAttemptController;
+use App\Http\Controllers\UserDashboardProfile;
 use Illuminate\Http\Request;
 
 use Illuminate\Support\Facades\Route;
@@ -25,9 +26,9 @@ use Illuminate\Support\Facades\Storage;
 Route::post('login', [AuthController::class, 'login']);
 Route::apiResource('level', LevelController::class);
 Route::middleware('auth:sanctum')->group(function () {
-    // Route::get('/user/profile', [UserProfileController::class, 'show']);
-    // Route::put('/user/profile', [UserProfileController::class, 'update']);
-    // Route::post('/user/profile', [UserProfileController::class, 'update']); 
+    Route::get('/user/profile', [UserDashboardProfile::class, 'show']);
+    Route::put('/user/profile', [UserDashboardProfile::class, 'update']);
+    Route::post('/user/profile', [UserDashboardProfile::class, 'update']); 
 });
 // Public routes (Guests can see categories)
 Route::get('categories', [CategoryController::class, 'index']);
