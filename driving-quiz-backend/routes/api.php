@@ -24,10 +24,11 @@ use Illuminate\Support\Facades\Storage;
 
 Route::post('login', [AuthController::class, 'login']);
 Route::apiResource('level', LevelController::class);
-Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
-    return $request->user();
+Route::middleware('auth:sanctum')->group(function () {
+    // Route::get('/user/profile', [UserProfileController::class, 'show']);
+    // Route::put('/user/profile', [UserProfileController::class, 'update']);
+    // Route::post('/user/profile', [UserProfileController::class, 'update']); 
 });
-
 // Public routes (Guests can see categories)
 Route::get('categories', [CategoryController::class, 'index']);
 Route::get('categories/{id}', [CategoryController::class, 'show']);

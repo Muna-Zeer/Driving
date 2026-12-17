@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 
-class AnswerControlleer extends Controller
+class UserDashboardProfile extends Controller
 {
     /**
      * Display a listing of the resource.
