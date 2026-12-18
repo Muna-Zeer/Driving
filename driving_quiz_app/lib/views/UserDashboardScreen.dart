@@ -162,12 +162,12 @@ class _UserDashboardScreenState extends State<UserDashboardScreen> {
   }
 
   Future<void> _openProfileEditior() async {
-    final updated = await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) =>
-            SharedProfileFormScreen(initialProfile: _flatProfilePayload())));
-    if (updated != null && mounted) {
-      await _loadDashboard();
-    }
+    // final updated = await Navigator.of(context).push(MaterialPageRoute(
+    //     builder: (_) =>
+    //         SharedProfileFormScreen(initialProfile: _flatProfilePayload())));
+    // if (updated != null && mounted) {
+    //   await _loadDashboard();
+    // }
   }
 
   BoxDecoration _cardDecoration() {
@@ -198,5 +198,124 @@ class _UserDashboardScreenState extends State<UserDashboardScreen> {
         child: Text(label,
             style: TextStyle(
                 fontSize: 11, fontWeight: FontWeight.w700, color: foreground)));
+  }
+
+  Widget _buildHeaderCard() {
+    final profile = _mapAt('profile');
+    final name = (profile['name']?.toString().trim().isNotEmpty == true)
+        ? profile['name'].toString().trim()
+        : 'User';
+    final role = (profile['role']?.toString().toLowerCase() == 'trainer')
+        ? 'trainer'
+        : 'student';
+    final email = profile['email']?.toString() ?? '';
+    final phone = profile['phone']?.toString() ?? '';
+    final school = profile['driving_school_name']?.toString() ?? '';
+    final category = profile['license_category']?.toString() ?? 'B';
+    final xp = (profile['xp_points'] as num?)?.toInt() ?? 0;
+    final avatarUrl = profile['avatar_url']?.toString();
+    return Container(
+        decoration: _cardDecoration(),
+        padding: const EdgeInsets.all(16),
+        child: Column(children: [
+          Row(
+            children: [
+              Container(
+                  padding: EdgeInsets.all(2.5),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.primaryGreen, width: 2),
+                  ),
+                  child: CircleAvatar(
+                      radius: 43,
+                      backgroundColor:
+                          AppColors.secondarySage.withValues(alpha: 0.2),
+                      backgroundImage:
+                          (avatarUrl != null && avatarUrl.isNotEmpty)
+                              ? NetworkImage(avatarUrl)
+                              : null,
+                      child: (avatarUrl == null || avatarUrl.isEmpty)
+                          ? const Icon(Icons.person_rounded,
+                              size: 36, color: AppColors.primaryGreen)
+                          : null)),
+              const SizedBox(width: 14),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            name,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        _pillTag(role == 'trainer' ? 'Trainer' : 'Student',
+                            bg: role == 'trainer'
+                                ? AppColors.primaryGreen
+                                : AppColors.secondarySage
+                                    .withValues(alpha: 0.2),
+                            fg: role == 'trainer'
+                                ? AppColors.textLight
+                                : AppColors.deepForest),
+                        if (email.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(email,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              )),
+                          if (phone.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              phone,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(spacing: 6, runSpacing: 6, children: [
+                              _pillTag('License $category'),
+                              if (school.isNotEmpty)
+                                _pillTag(
+                                  school,
+                                  bg: AppColors.background,
+                                  fg: AppColors.textPrimary,
+                                  border: AppColors.border,
+                                ),
+                              _pillTag(
+                                '$xp XP',
+                                bg: AppColors.warning.withValues(alpha: 0.16),
+                                fg: AppColors.textPrimary,
+                              )
+                            ])
+                          ]
+                        ]
+                      ],
+                    )
+                  ]))
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                  onPressed: _openProfileEditior,
+                  icon: const Icon(Icons.edit_rounded, size: 18),
+                  label: const Text('Create / Edit Profile'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primaryGreen,
+                    side: const BorderSide(color: AppColors.primaryGreen),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  )))
+        ]));
   }
 }
