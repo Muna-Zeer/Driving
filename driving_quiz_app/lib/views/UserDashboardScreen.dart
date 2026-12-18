@@ -1,0 +1,187 @@
+import 'dart:convert';
+import 'package:driving_quiz_app/services/APIService.dart';
+import 'package:driving_quiz_app/widgets/AppColors.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+class UserDashboardScreen extends StatefulWidget {
+  final VoidCallback? onOpenMistakeBank;
+  final VoidCallback? onOpenQuiz;
+  const UserDashboardScreen({
+    super.key,
+    this.onOpenMistakeBank,
+    this.onOpenQuiz,
+  });
+
+  @override
+  State<UserDashboardScreen> createState() => _UserDashboardScreenState();
+}
+
+class _UserDashboardScreenState extends State<UserDashboardScreen> {
+  final baseUrl = APIService.getBaseUrl();
+  final _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(
+      encryptedSharedPreferences: true,
+    ),
+  );
+  bool _isLoading = true;
+  String? error;
+  Map<String, dynamic> _data = {};
+  @override
+  void initState() {
+    super.initState();
+    _loadDashboard();
+  }
+
+  Future<void> _loadDashboard() async {
+    setState(() {
+      _isLoading = true;
+      error = null;
+    });
+    try {
+      final token = await _storage.read(key: 'auth_token');
+      if (token == null || token.isEmpty) {
+        throw Exception('Authentication token not found.');
+      }
+      final headers = {
+        'Accept': 'Application/json',
+        'Athorization': 'Bearer $token'
+      };
+      final dashRes = await http.get(Uri.parse('$baseUrl/user/dashboard'),
+          headers: headers);
+      if (dashRes.statusCode == 200) {
+        final decoded = jsonDecode(dashRes.body);
+        if (decoded is Map &&
+            decoded['status'] == true &&
+            decoded['data'] is Map) {
+          if (!mounted) return;
+          setState(() {
+            _data = Map<String, dynamic>.from(decoded['data']);
+            _isLoading = false;
+          });
+          return;
+        }
+      }
+      final profUser =
+          await http.get(Uri.parse('$baseUrl/user/profile'), headers: headers);
+      if (profUser.statusCode != 200) {
+        throw Exception('Failed to load user Profile(${profUser.statusCode})');
+      }
+
+      final profDecoded = jsonDecode(profUser.body);
+      if (profDecoded is! Map ||
+          profDecoded['status'] != true ||
+          profDecoded['data'] is! Map) {
+        throw Exception('Invalid Profile response');
+      }
+      final profile = Map<String, dynamic>.from(profDecoded['data']);
+      if (!mounted) return;
+      setState(() {
+        _data = {
+          'profile': profile,
+          'trainer': profile['trainer'],
+          'health': {
+            'has_sickness': profile['has_sickness'] == true,
+            'health_notes': profile['health_notes'],
+          },
+          'progress': {
+            'completed_lessons': profile['completed_lessons'] ?? 0,
+            'total_lessons': profile['total_lessons'] ?? 28,
+            'percentage': _calcPercent(
+              profile['completed_lessons'],
+              profile['total_lessons'],
+            ),
+          },
+          'vehicles': {
+            'cars_count': profile['cars_count'] ?? 0,
+            'car_make_model': profile['car_make_model'],
+            'car_plate_number': profile['car_plate_number'],
+            'transmission_type': profile['transmission_type'],
+          },
+          'appointments': {'items': []},
+          'traffic_violations': {'items': []},
+          'notifications': {'items': []},
+        };
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  int _calcPercent(dynamic completedVal, dynamic totalVal) {
+    final completed = (completedVal as num?)?.toInt() ?? 0;
+    final total = (totalVal as num?)?.toInt() ?? 28;
+
+    if (total <= 0) return 0;
+    return ((completed / total) * 100).round().clamp(0, 100);
+  }
+
+  Map<String, dynamic> _mapAt(String key) {
+    final val = _data[key];
+    return val is Map ? Map<String, dynamic>.from(val) : {};
+  }
+
+  List _listAt(String parentKey, String listKey) {
+    final parent = _mapAt(parentKey);
+    final raw = parent[listKey];
+    if (raw is! List) return [];
+    return raw.whereType().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Map<String, dynamic> _flatProfilePayload() {
+    final profile = _mapAt('profile');
+    final trainer = _mapAt('trainer');
+    final health = _mapAt('health');
+    final vehicles = _mapAt('vehicles');
+    final progress = _mapAt('progress');
+    return {
+      ...profile,
+      'trainer_id': profile['trainer_id'] ?? trainer['id'],
+      'trainer_name': profile['trainer_name'] ?? trainer['name'],
+      'trainer_phone': profile['trainer_phone'] ?? trainer['phone'],
+      'has_sickness':
+          profile['has_sickness'] ?? health['has_sickness'] ?? false,
+      'health_notes': profile['health_notes'] ?? health['health_notes'],
+      'cars_count': profile['cars_count'] ?? vehicles['cars_count'] ?? 0,
+      'car_make_model': profile['car_make_model'] ?? vehicles['car_make_model'],
+      'car_plate_number':
+          profile['car_plate_number'] ?? vehicles['car_plate_number'],
+      'transmission_type':
+          profile['transmission_type'] ?? vehicles['transmission_type'],
+      'completed_lessons':
+          profile['completed_lessons'] ?? progress['completed_lessons'] ?? 0,
+      'total_lessons':
+          profile['total_lessons'] ?? progress['total_lessons'] ?? 28,
+    };
+  }
+
+  Future<void> _openProfileEditior() async {
+    final updated = await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) =>
+            SharedProfileFormScreen(initialProfile: _flatProfilePayload())));
+    if (updated != null && mounted) {
+      await _loadDashboard();
+    }
+  }
+
+  BoxDecoration _cardDecoration() {
+    return BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: AppColors.border),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.deepForest.withValues(alpha: 0.04),
+          blurRadius: 8,
+          offset: const Offset(0, 2),
+        ),
+      ],
+    );
+  }
+}
