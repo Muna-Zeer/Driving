@@ -184,4 +184,19 @@ class _UserDashboardScreenState extends State<UserDashboardScreen> {
       ],
     );
   }
+
+  Widget _pillTag(String label, {Color? bg, Color? fg, Color? border}) {
+    final background = bg ?? AppColors.secondarySage.withValues(alpha: 0.18);
+    final foreground = fg ?? AppColors.primaryGreen;
+    return Container(
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(10),
+          border: border != null ? Border.all(color: border) : null,
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontSize: 11, fontWeight: FontWeight.w700, color: foreground)));
+  }
 }
