@@ -412,4 +412,63 @@ children: [
       ],
     );
   }
+  Widget _buildHealthCard(){
+    final health = _mapAt('health');
+    final hasSickness = health['health_sickness'] == true;
+    final notes = health['health_notes']?.toString().trim() ?? '';
+    final bannerBg = hasSickness ? AppColors.error.withValues(alpha: 0.8) :
+    AppColors.success.withValues(alpha:0.8);
+
+    final bannerBorder =hasSickness? AppColors.error.withValues(alpha: 0.35) :
+    AppColors.success.withValues(alpha:0.35);
+    final statusColor = hasSickness? AppColors.error :AppColors.success;
+ return Container(
+decoration: _cardDecoration(),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+         children:[
+            Row(
+            children:[
+              Icon(Icons.health_and_safety_rounded,color:statusColor),
+              const SizedBox(width: 8),
+              const Expanded(
+                child:Text('Health &sickness Record',style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),)
+              ),
+              _pillTag(
+                hasSickness ? 'Sickness Noted ': 'no sickness',
+                bg: bannerBg,
+                fg: statusColor,
+                border: bannerBorder,
+              ),
+
+            ]
+           ),
+           const SizedBox(height: 10),
+           Container(
+            width:double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: bannerBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: bannerBorder),
+            ),
+            child:Text(notes.isNotEmpty?notes: (hasSickness
+                      ? 'Sickness/health condition recorded on profile.'
+                      : 'No sickness or health restrictions recorded.'),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: hasSickness ? AppColors.error : AppColors.deepForest,
+              ),)
+           )
+         ]
+ )
+ );
+ 
+  }
 }
