@@ -318,4 +318,98 @@ class _UserDashboardScreenState extends State<UserDashboardScreen> {
                   )))
         ]));
   }
+
+  Widget _buildRoleCarandTrainerCard() {
+    final profile = _mapAt('rprofile');
+    final isTrainer = profile['role']?.toString().toLowerCase() == 'trainer';
+    final trainer = _mapAt('trainer');
+    final vehicles = _mapAt('vehicles');
+    final carCount = (vehicles['cars_count'] as num?)?.toInt() ?? 0;
+    final carModel = vehicles['car_make_model']?.toString() ?? '';
+    final carPlate = vehicles['car_plate_number']?.toString() ?? '';
+    final carTransmission = vehicles['car_type_transmission']?.toString() ?? '';
+
+    final trainerName = trainer['name']?.toString() ??
+        profile['trainer_name']?.toiString() ??
+        'Not assigned';
+    final trainerPhone =
+        trainer['phone']?.toString() ?? profile['phone']?.toiString() ?? '';
+
+    final carSummery = [
+      if(carModel.isNotEmpty ) carModel,
+      if(carPlate.isNotEmpty)'($carPlate)',
+      if(carTransmission.isNotEmpty)'.transmission',
+    ].join(' ');
+
+    return Container(
+      decoration:_cardDecoration(),
+      padding:const EdgeInsets.all(16),
+      child:Column(
+
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children:[
+          Text(isTrainer? 'trainer fleet vehicle ':'Trainer & vehicle Info',style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,),),
+              const SizedBox(height: 12),
+              if(isTrainer)...[
+                _detailRow(
+                  icon:Icons.support_agent_rounded,
+                  title:'Assignd Trainer',
+                value:trainerPhone.isNotEmpty? '$trainerName $(trainerPhone)'
+                :trainerName
+                ),
+          const Divider(color: AppColors.border, height: 18),
+            _detailRow(
+                  icon:Icons.directions_car_rounded,
+                  title:isTrainer ?'Assigned Cars Count': 'Cars Count',
+                value: '$carCount ${carCount == 1 ? 'car':'cars'}'
+                ),
+                if(carSummery.isNotEmpty)...[
+                  const SizedBox(height: 10),
+            _detailRow(
+              icon: Icons.car_rental_rounded,
+              title: 'Vehicle Details',
+              value: carSummery,
+            ),
+                ]
+              ]
+        ]
+      )
+    );
+  }
+  Widget _detailRow({
+    required IconData  icon,required String title,required String value
+  }){
+return Row(crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+        Icon(icon, size: 20, color: AppColors.primaryGreen),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
