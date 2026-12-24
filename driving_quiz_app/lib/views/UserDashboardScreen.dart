@@ -547,7 +547,83 @@ decoration: _cardDecoration(),
     )
     );
   }
-  
+  Widget _buildActivitySection({
+    required String title,
+    required IconData icon,
+    required Color accentColor,
+    required List items,
+    required String emptyMessage,
+    required String Function(Map<String, dynamic>) itemTitle,
+    required String Function(Map<String, dynamic>) itemSubtitle,
+  }){
+return Container(
+  decoration:_cardDecoration(),
+  padding:const EdgeInsets.all(16),
+  child:Column(crossAxisAlignment: CrossAxisAlignment.start,children: [
+    Row(
+      children:[
+        Icon(icon, color: accentColor, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child:Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),  
+              ),
+              _pillTag('{$items.length}',bg: accentColor.withValues(alpha: 0.12),
+                fg: accentColor,)
+      ]
+    ),
+    const SizedBox(height: 10),
+    if(items.isEmpty)
+    Text(
+      emptyMessage,
+      style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+              ),
+    )
+    else ...items.map((item)=>Padding(padding: const EdgeInsets.only(bottom:8),
+    child:Container(
+      width:double.infinity,
+      padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child:Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children:[
+                      Text(
+                        itemTitle(item),
+                        style:const TextStyle(
+                          fontSize:13,
+                          fontWeight:FontWeight.w600,
+                          color:AppColors.textPrimary,
+                        )
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        itemSubtitle(item),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ]
+                  ))
+    ))
+  ],)
+);
+  }
+
   @override
-  Widget build(BuildContext context) {}
+  Widget build(BuildContext context) {
+    
+  }
 }
