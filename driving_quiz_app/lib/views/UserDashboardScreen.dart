@@ -471,4 +471,83 @@ decoration: _cardDecoration(),
  );
  
   }
+  Widget _buildProgressCard(){
+    final progress = _mapAt('progress');
+    final completed = (progress['completed_lessons']as num?)?.toInt() ?? 0;
+    final total = (progress['total_lesson']as num?)?.toInt() ?? 0;
+    final pct = ((progress['percentage']as num?)?.toInt() ?? _calcPercent(completed,total).clamp(0,100));
+    return Container(decoration:_cardDecoration(),
+    padding:const EdgeInsets.all(16),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+    children:[
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+        const Text(
+          'Driving  lessons Progress ',
+          style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textPrimary,
+                ),
+        ),
+
+        Text(
+                '$completed / $total ($pct%)',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primaryGreen,
+                ),
+              ),
+      ],),
+      const SizedBox(height: 10),
+      ClipRRect(
+        borderRadius:BorderRadius.circular(10),
+        child:LinearProgressIndicator(value:pct/100.0,
+        minHeight:8,
+        backgroundColor:AppColors.border,
+        valueColor:const AlwaysStoppedAnimation(AppColors.primaryGreen))
+      ),
+      if(widget.onOpenMistackBanck != null || widget.onOpenquiz != null) ...[
+        const SizedBox(height: 14),
+         Row(
+          children:[
+            if(widget.onOpenMistackBacnk != null)
+              Expanded(
+                child:OutlinedButton.icon(
+                 onPressed:widget.onOpenMistakeBank,
+                 icon:const Icon(Icons.menu_book_rounded,size:18),
+                 label:const Text('Mistake Bank'),
+                 style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.primaryGreen,
+                        side: const BorderSide(color: AppColors.border),
+                      ),
+                )
+              ),
+              if(widget.onOpenMistackBank != null && widget.onOpenQuiz != null)
+              const SizedBox(width: 10),
+              if (widget.onOpenQuiz != null)
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: widget.onOpenQuiz,
+                      icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                      label: const Text('Start Quiz'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryGreen,
+                        foregroundColor: AppColors.textLight,
+                      ),
+                    ),
+                  ),
+            
+          ]
+         ),
+
+      ]
+    ]
+    )
+    );
+  }
+  
+  @override
+  Widget build(BuildContext context) {}
 }
