@@ -1,4 +1,3 @@
-
 import 'package:driving_quiz_app/widgets/AppColors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -17,19 +16,28 @@ class CustomResponsiveNavbar extends StatefulWidget
 class _CustomResponsiveNavbarState extends State<CustomResponsiveNavbar> {
   final _storage = const FlutterSecureStorage();
   bool _isLoggedIn = false;
+  bool _hasProfile = false;
   String _userRole = '';
   String _userName = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAuthStatus();
+  }
 
   Future<void> _loadAuthStatus() async {
     String? token = await _storage.read(key: 'auth_token');
     String? role = await _storage.read(key: 'user_role');
     String? name = await _storage.read(key: 'user_name');
+    String? hasProfile = await _storage.read(key: 'has_profile');
 
     if (token != null) {
       setState(() {
         _isLoggedIn = true;
         _userRole = role ?? 'guest';
         _userName = name ?? '';
+        _hasProfile = hasProfile == 'true';
       });
     }
   }
@@ -38,14 +46,58 @@ class _CustomResponsiveNavbarState extends State<CustomResponsiveNavbar> {
     await _storage.delete(key: 'auth_token');
     await _storage.delete(key: 'user_role');
     await _storage.delete(key: 'user_name');
+    await _storage.delete(key: 'has_profile');
     setState(() {
       _isLoggedIn = false;
+      _hasProfile = false;
       _userRole = '';
       _userName = '';
     });
     if (mounted) {
       Navigator.of(context).pushNamedAndRemoveUntil('/', (route) => false);
     }
+  }
+
+  Widget _buildProfileAvatarWithPlus() {
+    return InkWell(
+      onTap: () {
+        Navigator.pushNamed(context, '/user/profile');
+      },
+      customBorder: const CircleBorder(),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          CircleAvatar(
+            radius: 17,
+            backgroundColor: Colors.green[50],
+            child: const Icon(
+              Icons.person_outline,
+              color: AppColors.primaryGreen,
+              size: 20,
+            ),
+          ),
+          if (!_hasProfile)
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                width: 15,
+                height: 15,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryGreen,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: const Icon(
+                  Icons.add,
+                  size: 10,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -72,6 +124,8 @@ class _CustomResponsiveNavbarState extends State<CustomResponsiveNavbar> {
             ),
           ),
           if (_isLoggedIn) ...[
+            const SizedBox(width: 8),
+            _buildProfileAvatarWithPlus(),
             const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -124,37 +178,6 @@ class _CustomResponsiveNavbarState extends State<CustomResponsiveNavbar> {
         Navigator.pushNamed(context, '/signup');
       }));
     } else {
-      if (_userRole == 'admin') {
-        items.add(_buildItem('لوحة التحكم ⚙️',
-            icon: Icons.dashboard_customize_outlined,
-            isMobile: isMobile, onTap: () {
-          Navigator.pushNamed(context, '/admin/dashboard');
-        }));
-        items.add(_buildItem('إدارة الأسئلة',
-            icon: Icons.quiz_outlined, isMobile: isMobile, onTap: () {
-          Navigator.pushNamed(context, '/admin/questions');
-        }));
-        items.add(_buildItem('إضافة تصنيف',
-            icon: Icons.add_box_outlined, isMobile: isMobile, onTap: () {
-          Navigator.pushNamed(context, '/admin/add-category');
-        }));
-      } else if (_userRole == 'guest') {
-        items.add(_buildItem('الامتحانات التجريبية',
-            icon: Icons.drive_eta_outlined, isMobile: isMobile, onTap: () {
-          Navigator.pushNamed(context, '/guest/quizzes');
-        }));
-        items.add(_buildItem('نتائجي',
-            icon: Icons.analytics_outlined, isMobile: isMobile, onTap: () {
-          Navigator.pushNamed(context, '/guest/results');
-        }));
-        items.add(_buildItem('ترقية الحساب ',
-            icon: Icons.verified_user_outlined,
-            isMobile: isMobile,
-            textColor: AppColors.primaryGreen, onTap: () {
-          Navigator.pushNamed(context, '/guest/upgrade');
-        }));
-      }
-
       items.add(_buildItem('تسجيل الخروج',
           icon: Icons.logout_outlined,
           isMobile: isMobile,

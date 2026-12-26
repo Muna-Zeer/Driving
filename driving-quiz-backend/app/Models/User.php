@@ -18,29 +18,44 @@ class User extends Authenticatable
      * @var array<int, string>
      */
     protected $fillable = [
-        'name',
-        'email',
-        'password',
-        'is_admin'
-    ];
+    'name',
+    'email',
+    'password',
+    'device_id',
+    'role',
+    'phone',
+    'avatar',
+    'driving_school_name',
+    'license_category',
+    'trainer_id',
+    'car_make_model',
+    'car_plate_number',
+    'transmission_type',
+    'cars_count',
+    'has_sickness',
+    'health_notes',
+    'completed_lessons',
+    'total_lessons',
+    'xp_points',
+    'is_admin'
+];
 
-    /**
-     * The attributes that should be hidden for serialization.
-     *
-     * @var array<int, string>
-     */
-    protected $hidden = [
-        'password',
-        'remember_token',
-    ];
+protected $casts = [
+    'email_verified_at' => 'datetime',
+    'has_sickness' => 'boolean',
+    'cars_count' => 'integer',
+    'completed_lessons' => 'integer',
+    'total_lessons' => 'integer',
+    'xp_points' => 'integer',
+];
 
-    /**
-     * The attributes that should be cast.
-     *
-     * @var array<string, string>
-     */
-    protected $casts = [
-        'email_verified_at' => 'datetime',
-        'password' => 'hashed',
-    ];
+public function trainer()
+{
+    return $this->belongsTo(User::class, 'trainer_id');
+}
+
+public function students()
+{
+    return $this->hasMany(User::class, 'trainer_id');
+}
 }

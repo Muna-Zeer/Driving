@@ -24,18 +24,18 @@ return new class extends Migration
             $table->string('driving_school_name')->nullable();
             $table->string('license_category')->nullable();
 
-            $table->string('trainer_id')->nullable()->constrained('users')->nullable();
+            $table->foreignId('trainer_id')->nullable()->constrained('users')->nullOnDelete();
             $table->string('car_make_model')->nullable();
             $table->string('car_plate_number')->nullable();
             $table->string('transmission_type')->nullable();
-            $table->string('cars_count')->nullable();
+            $table->unsignedInteger('cars_count')->default(0);
+            $table->unsignedInteger('xp_points')->default(0);
 
             // Health progress
             $table->boolean('has_sickness')->default(false);
             $table->text('health_notes')->nullable();
             $table->unsignedInteger('completed_lessons')->default(0);
             $table->unsignedInteger('total_lessons')->default(28);
-            $table->unsignedInteger('xp_points')->default(28);
             $table->rememberToken();
             $table->timestamps();
         });
