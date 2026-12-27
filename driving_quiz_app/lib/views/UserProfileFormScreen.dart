@@ -200,8 +200,7 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
       }
       request.fields.addAll(fields);
       if (_pickedAvatarFile != null) {
-        request.files.add(await http.MultipartFile.fromPath(
-            'avatar', _pickedAvatarFile!.path));
+        request.files.add(await _buildAvatarMultiPartFile());
       }
 
       final streamed = await request.send();
@@ -240,8 +239,23 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
     }
   }
 
+  Future<http.MultipartFile> _buildAvatarMultiPartFile() async {
+    final file = _pickedAvatarFile!;
+    final filename = file.name.isNotEmpty ? file.name : 'avatar.jpg';
+    if (kIsWeb) {
+      final bytes = _pickedavatarBytes ?? await file.readAsBytes();
+      return http.MultipartFile.fromBytes('avatar', bytes, filename: filename);
+    }
+
+    return http.MultipartFile.fromPath(
+      'avatar',
+      File(file.path).path,
+      filename: filename,
+    );
+  }
+
   ImageProvider? _avatarProvider() {
-    if (_pickedAvatarFile != null) return FileImage(_pickedAvatarFile!);
+    if (_pickedavatarBytes != null) return MemoryImage(_pickedavatarBytes!);
     if (_existingAvatarUrl != null && _existingAvatarUrl!.isNotEmpty) {
       return NetworkImage(_existingAvatarUrl!);
     }
