@@ -1,19 +1,21 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:driving_quiz_app/services/APIService.dart';
 import 'package:driving_quiz_app/widgets/AppColors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
-
-
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 class UserProfileFormScreen extends StatefulWidget {
   final Map<String, dynamic>? initialProfile;
+  final bool isUpdate;
 
   const UserProfileFormScreen({
     super.key,
+    this.isUpdate = false,
     this.initialProfile,
   });
 
@@ -27,7 +29,7 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
   final _picker = ImagePicker();
-    final baseUrl = APIService.getBaseUrl();
+  final baseUrl = APIService.getBaseUrl();
 
   bool _isLoadingProfile = false;
   bool _isSaving = false;
@@ -36,7 +38,8 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
   String _role = 'student';
   String _transmission = 'automatic';
   bool _hasSickness = false;
-  File? _pickedAvatarFile;
+  XFile? _pickedAvatarFile;
+  Uint8List? _pickedavatarBytes;
   String? _existingAvatarUrl;
 
   final _nameCtrl = TextEditingController();
@@ -51,7 +54,7 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
   final _completedLessonsCtrl = TextEditingController(text: '0');
   final _totalLessonsCtrl = TextEditingController(text: '28');
 
-@override
+  @override
   void initState() {
     super.initState();
     if (widget.initialProfile != null) {
@@ -76,15 +79,15 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
     super.dispose();
   }
 
-  void _applyProfileData(Map<String,dynamic> data){
-    final rawRole =data['role']?toString().toLowerCase();
-    if(rawRole =='trainer' || rawRole =='student'){
-      _role = rawRole;
+  void _applyProfileData(Map<String, dynamic> data) {
+    final rawRole = data['role']?.toString().toLowerCase();
+    if (rawRole == 'trainer' || rawRole == 'student') {
+      _role = rawRole!;
     }
-    _nameCtrl.text =data['name']?toString() ?? _nameCtrl.text;
-    _phoneCtrl.text =data['phone']?toString() ?? '';
-    _schoolCtrl.text =data['driving_school_name']?toString() ?? '';
-    _licenseCategoryCtrl.text = data['license_category']?.toString() ?? '';
+    _nameCtrl.text = data['name']?.toString() ?? _nameCtrl.text;
+    _phoneCtrl.text = data['phone']?.toString() ?? '';
+    _schoolCtrl.text = data['driving_school_name']?.toString() ?? '';
+    _licenseCategoryCtrl.text = data['license_category']?.toString() ?? 'B';
     _trainerIdCtrl.text = data['trainer_id']?.toString() ?? '';
     _carModelCtrl.text = data['car_make_model']?.toString() ?? '';
     _carPlateCtrl.text = data['car_plate_number']?.toString() ?? '';
@@ -93,16 +96,16 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
     _completedLessonsCtrl.text = (data['completed_lessons'] ?? 0).toString();
     _totalLessonsCtrl.text = (data['total_lessons'] ?? 28).toString();
 
-        final trans =data['transmisson_type']?.toString();
-        if(trans == 'manual' || trans == 'automatic'){
-          _transmission =trans!;
-        }
+    final trans = data['transmission_type']?.toString();
+    if (trans == 'manual' || trans == 'automatic') {
+      _transmission = trans!;
+    }
 
-        _hasSickness = data['has_sickness'] == true ||data['has_sickness'] == 1;
-        _existingAvatarUrl = data['avatar_url']?.toString();
+    _hasSickness = data['has_sickness'] == true || data['has_sickness'] == 1;
+    _existingAvatarUrl = data['avatar_url']?.toString();
   }
 
-  Future<void> _fetchCurrentProfile() async{
+  Future<void> _fetchCurrentProfile() async {
     setState(() {
       _isLoadingProfile = true;
       _loadError = null;
@@ -120,13 +123,16 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
           'Authorization': 'Bearer $token',
         },
       );
-           final decoded = jsonDecode(response.body);
-           if(response.statusCode == 200 || decoded is Map && decoded['status'] == true &&decoded['data'] is Map){
-            if (!mounted) return;
-            setState((){
-              _applyProfileData(Map<String,dynamic>.from(decoded['data']));
-            });
-           
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 &&
+          decoded is Map &&
+          decoded['status'] == true &&
+          decoded['data'] is Map) {
+        if (!mounted) return;
+        setState(() {
+          _applyProfileData(Map<String, dynamic>.from(decoded['data']));
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _loadError = e.toString());
@@ -138,18 +144,20 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
     }
   }
 
-  Future<void> _pickAvatar()async{
-    final XFile? file = await _picker.pickImage(source:ImageSource.gallery,
-    imageQuality:80
-    );
-    if(file == null || !mounted) return;
-    
-    setState(() => _pickedAvatarFile = File(file.path));
-    
+  Future<void> _pickAvatar() async {
+    final XFile? file =
+        await _picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
+    if (file == null || !mounted) return;
+    final bytes = await file.readAsBytes();
+    setState(() {
+      _pickedAvatarFile = file;
+      _pickedavatarBytes = bytes;
+    });
   }
-  Future <void> _saveProfile ()async{
+
+  Future<void> _saveProfile() async {
     if (!_formKey.currentState!.validate() || _isSaving) return;
-    setState(()=>_isSaving = true);
+    setState(() => _isSaving = true);
     try {
       final token = await _storage.read(key: 'auth_token');
       if (token == null || token.isEmpty) {
@@ -166,8 +174,7 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
         'Authorization': 'Bearer $token',
       });
 
-
-      final fields = <String,String>{
+      final fields = <String, String>{
         'name': _nameCtrl.text.trim(),
         'role': _role,
         'phone': _phoneCtrl.text.trim(),
@@ -176,24 +183,25 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
         'car_make_model': _carModelCtrl.text.trim(),
         'car_plate_number': _carPlateCtrl.text.trim(),
         'transmission_type': _transmission,
-        'cars_count': (int.tryParse(_carsCountCtrl.text.trim()) ?? 0).toString(),
+        'cars_count':
+            (int.tryParse(_carsCountCtrl.text.trim()) ?? 0).toString(),
       };
 
-      if(_role == 'student'){
-        if(_trainerIdCtrl.text.trim().isNotEmpty){
+      if (_role == 'student') {
+        if (_trainerIdCtrl.text.trim().isNotEmpty) {
           fields['trainer_id'] = _trainerIdCtrl.text.trim();
         }
-        fields['has_sickness'] = _hasSickness ? '1' :'0';
+        fields['has_sickness'] = _hasSickness ? '1' : '0';
         fields['health_notes'] = _healthNotesCtrl.text.trim();
         fields['completed_lessons'] =
             (int.tryParse(_completedLessonsCtrl.text.trim()) ?? 0).toString();
         fields['total_lessons'] =
             (int.tryParse(_totalLessonsCtrl.text.trim()) ?? 28).toString();
-
       }
       request.fields.addAll(fields);
-      if(_pickedAvatarFile != null){
-        request.files.add(await http.MultipartFile.fromPath('avatar', _pickedAvatarFile!.path));
+      if (_pickedAvatarFile != null) {
+        request.files.add(await http.MultipartFile.fromPath(
+            'avatar', _pickedAvatarFile!.path));
       }
 
       final streamed = await request.send();
@@ -210,7 +218,7 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
       }
       if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(decoded['message']?.toString() ?? 'Profile saved.'),
           backgroundColor: AppColors.success,
@@ -232,12 +240,293 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
     }
   }
 
-  ImageProvider? _avatarProvider(){
-    if(_pickedAvatarFile != null) return FileImage(_pickedAvatarFile!);
-    if(_existingAvatarUrl != null && _existingAvatarUrl!.isEmpty){
+  ImageProvider? _avatarProvider() {
+    if (_pickedAvatarFile != null) return FileImage(_pickedAvatarFile!);
+    if (_existingAvatarUrl != null && _existingAvatarUrl!.isNotEmpty) {
       return NetworkImage(_existingAvatarUrl!);
     }
     return null;
   }
-  
+
+  Widget _card(String title, List<Widget> children) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  InputDecoration _inputDecoration(String label, IconData? icon) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon:
+          icon != null ? Icon(icon, color: AppColors.primaryGreen) : null,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.border),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.primaryGreen, width: 1.6),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final avatar = _avatarProvider();
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: Text(_role == 'trainer' ? 'Trainer Profile' : 'Student Profile'),
+        backgroundColor: AppColors.surface,
+        foregroundColor: AppColors.textPrimary,
+        elevation: 0,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(color: AppColors.border, height: 1),
+        ),
+      ),
+      body: _isLoadingProfile && _nameCtrl.text.isEmpty
+          ? const Center(
+              child: CircularProgressIndicator(
+                valueColor:
+                    AlwaysStoppedAnimation<Color>(AppColors.primaryGreen),
+              ),
+            )
+          : Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.all(14),
+                children: [
+                  if (_loadError != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.warning.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        'Could not refresh previous data: $_loadError',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  Center(
+                    child: Stack(
+                      children: [
+                        CircleAvatar(
+                          radius: 46,
+                          backgroundColor:
+                              AppColors.secondarySage.withValues(alpha: 0.25),
+                          backgroundImage: avatar,
+                          child: avatar == null
+                              ? const Icon(
+                                  Icons.person_rounded,
+                                  size: 48,
+                                  color: AppColors.primaryGreen,
+                                )
+                              : null,
+                        ),
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: CircleAvatar(
+                            radius: 17,
+                            backgroundColor: AppColors.primaryGreen,
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              onPressed: _pickAvatar,
+                              icon: const Icon(
+                                Icons.camera_alt,
+                                size: 16,
+                                color: AppColors.textLight,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _card('Role & Basic Info', [
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'student', label: Text('Student')),
+                        ButtonSegment(value: 'trainer', label: Text('Trainer')),
+                      ],
+                      selected: {_role},
+                      onSelectionChanged: (s) =>
+                          setState(() => _role = s.first),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _nameCtrl,
+                      decoration:
+                          _inputDecoration('Full Name', Icons.person_outline),
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration:
+                          _inputDecoration('Phone', Icons.phone_outlined),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _schoolCtrl,
+                      decoration: _inputDecoration(
+                          'Driving School', Icons.school_outlined),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _licenseCategoryCtrl,
+                      decoration: _inputDecoration(
+                          'License Category', Icons.badge_outlined),
+                    ),
+                  ]),
+                  _card(
+                    _role == 'trainer' ? 'Trainer Fleet & Car' : 'Vehicle Info',
+                    [
+                      TextFormField(
+                        controller: _carModelCtrl,
+                        decoration: _inputDecoration(
+                            'Car Make & Model', Icons.directions_car_outlined),
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: _carPlateCtrl,
+                        decoration: _inputDecoration(
+                            'Plate Number', Icons.confirmation_number_outlined),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: _transmission,
+                              decoration: _inputDecoration(
+                                  'Transmission', Icons.settings_outlined),
+                              items: const [
+                                DropdownMenuItem(
+                                    value: 'automatic',
+                                    child: Text('Automatic')),
+                                DropdownMenuItem(
+                                    value: 'manual', child: Text('Manual')),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _transmission = v);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _carsCountCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration:
+                                  _inputDecoration('Cars Count', Icons.numbers),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  if (_role == 'student')
+                    _card('Trainer, Lessons & Health', [
+                      TextFormField(
+                        controller: _trainerIdCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: _inputDecoration(
+                            'Trainer ID', Icons.support_agent_outlined),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _completedLessonsCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: _inputDecoration('Completed Lessons',
+                                  Icons.check_circle_outline),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _totalLessonsCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: _inputDecoration(
+                                  'Total Lessons', Icons.format_list_numbered),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        tileColor: AppColors.error,
+                        title: const Text(
+                            'Suffered from Sickness / Health Condition'),
+                        value: _hasSickness,
+                        onChanged: (v) => setState(() => _hasSickness = v),
+                      ),
+                      TextFormField(
+                        controller: _healthNotesCtrl,
+                        maxLines: 3,
+                        decoration: _inputDecoration('Health / Sickness Notes',
+                            Icons.health_and_safety_outlined),
+                      ),
+                    ]),
+                  const SizedBox(height: 6),
+                  ElevatedButton(
+                    onPressed: _isSaving ? null : _saveProfile,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryGreen,
+                      foregroundColor: AppColors.textLight,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    child: Text(_isSaving
+                        ? 'Saving...'
+                        : (widget.isUpdate
+                            ? 'Update Profile'
+                            : 'Create Profile')),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
 }
