@@ -8482,3 +8482,43 @@
 #43 C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php(16): require_once('C://Users//a-z//De...')
 #44 {main}
 "} 
+[2026-12-29 20:59:56] local.ERROR: Cannot declare class App\Http\Controllers\UserDashboardProfile, because the name is already in use {"exception":"[object] (Symfony\\Component\\ErrorHandler\\Error\\FatalError(code: 0): Cannot declare class App\\Http\\Controllers\\UserDashboardProfile, because the name is already in use at C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/app/Http/Controllers/Api/UserDashboardProfile.php:10)
+[stacktrace]
+#0 {main}
+"} 
+[2026-12-29 21:32:41] local.ERROR: Cannot declare class App\Http\Controllers\UserDashboardProfile, because the name is already in use {"exception":"[object] (Symfony\\Component\\ErrorHandler\\Error\\FatalError(code: 0): Cannot declare class App\\Http\\Controllers\\UserDashboardProfile, because the name is already in use at C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/app/Http/Controllers/Api/UserDashboardProfile.php:10)
+[stacktrace]
+#0 {main}
+"} 
+[2026-12-29 21:46:21] local.ERROR: Cannot declare class App\Http\Controllers\UserDashboardProfile, because the name is already in use {"exception":"[object] (Symfony\\Component\\ErrorHandler\\Error\\FatalError(code: 0): Cannot declare class App\\Http\\Controllers\\UserDashboardProfile, because the name is already in use at C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/app/Http/Controllers/Api/UserDashboardProfile.php:10)
+[stacktrace]
+#0 {main}
+"} 
+[2026-12-29 21:47:16] local.ERROR: Cannot declare class App\Http\Controllers\UserDashboardProfile, because the name is already in use {"exception":"[object] (Symfony\\Component\\ErrorHandler\\Error\\FatalError(code: 0): Cannot declare class App\\Http\\Controllers\\UserDashboardProfile, because the name is already in use at C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/app/Http/Controllers/Api/UserDashboardProfile.php:10)
+[stacktrace]
+#0 {main}
+"} 
+[2026-12-29 21:47:23] local.ERROR: Cannot declare class App\Http\Controllers\UserDashboardProfile, because the name is already in use {"exception":"[object] (Symfony\\Component\\ErrorHandler\\Error\\FatalError(code: 0): Cannot declare class App\\Http\\Controllers\\UserDashboardProfile, because the name is already in use at C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/app/Http/Controllers/Api/UserDashboardProfile.php:10)
+[stacktrace]
+#0 {main}
+"} 
+[2026-12-29 21:52:20] local.ERROR: Cannot declare class App\Http\Controllers\UserDashboardProfile, because the name is already in use {"exception":"[object] (Symfony\\Component\\ErrorHandler\\Error\\FatalError(code: 0): Cannot declare class App\\Http\\Controllers\\UserDashboardProfile, because the name is already in use at C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/app/Http/Controllers/Api/UserDashboardProfile.php:10)
+[stacktrace]
+#0 {main}
+"} 
+[2026-12-29 21:55:19] local.ERROR: Cannot declare class App\Http\Controllers\UserDashboardProfile, because the name is already in use {"exception":"[object] (Symfony\\Component\\ErrorHandler\\Error\\FatalError(code: 0): Cannot declare class App\\Http\\Controllers\\UserDashboardProfile, because the name is already in use at C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/app/Http/Controllers/Api/UserDashboardProfile.php:10)
+[stacktrace]
+#0 {main}
+"} 
+[2026-12-29 21:55:34] local.ERROR: Cannot declare class App\Http\Controllers\UserDashboardProfile, because the name is already in use {"exception":"[object] (Symfony\\Component\\ErrorHandler\\Error\\FatalError(code: 0): Cannot declare class App\\Http\\Controllers\\UserDashboardProfile, because the name is already in use at C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/app/Http/Controllers/Api/UserDashboardProfile.php:10)
+[stacktrace]
+#0 {main}
+"} 
+[2026-12-29 21:58:11] local.ERROR: Cannot declare class App\Http\Controllers\UserDashboardProfile, because the name is already in use {"exception":"[object] (Symfony\\Component\\ErrorHandler\\Error\\FatalError(code: 0): Cannot declare class App\\Http\\Controllers\\UserDashboardProfile, because the name is already in use at C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/app/Http/Controllers/Api/UserDashboardProfile.php:10)
+[stacktrace]
+#0 {main}
+"} 
+[2026-12-29 21:58:54] local.ERROR: Cannot declare class App\Http\Controllers\UserDashboardProfile, because the name is already in use {"exception":"[object] (Symfony\\Component\\ErrorHandler\\Error\\FatalError(code: 0): Cannot declare class App\\Http\\Controllers\\UserDashboardProfile, because the name is already in use at C:/Users/a-z/Desktop/Websites/Driving/driving-quiz-backend/app/Http/Controllers/Api/UserDashboardProfile.php:10)
+[stacktrace]
+#0 {main}
+"} 
