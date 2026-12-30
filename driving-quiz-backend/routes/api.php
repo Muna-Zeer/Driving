@@ -5,7 +5,7 @@ use App\Http\Controllers\Api\LevelController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\Api\QuestionController;
 use App\Http\Controllers\Api\QuizAttemptController;
-use App\Http\Controllers\Api\UserDashboardProfile;
+use App\Http\Controllers\UserDashboardProfile;
 use Illuminate\Http\Request;
 
 use Illuminate\Support\Facades\Route;

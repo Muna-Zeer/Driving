@@ -65,6 +65,23 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
   final _healthNotesCtrl = TextEditingController();
   final _completedLessonsCtrl = TextEditingController(text: '0');
   final _totalLessonsCtrl = TextEditingController(text: '28');
+  final TextEditingController _customCarCtrl = TextEditingController();
+
+  String? get _safeSchoolValue {
+    if (_selectedSchoolOption == kOtherSchoolValue ||
+        kPresetDrivingSchools.contains(_selectedSchoolOption)) {
+      return _selectedSchoolOption;
+    }
+    return null;
+  }
+
+  String? get _safeCarValue {
+    if (_selectedCarOption == kOtherCarValue ||
+        kPresetCarModels.contains(_selectedCarOption)) {
+      return _selectedCarOption;
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -81,6 +98,7 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
     _phoneCtrl.dispose();
     _schoolCtrl.dispose();
     _customSchoolCtrl.dispose();
+    _customCarCtrl.dispose();
     _licenseCategoryCtrl.dispose();
     _trainerIdCtrl.dispose();
     _carModelCtrl.dispose();
@@ -93,10 +111,11 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
   }
 
   void _applyProfileData(Map<String, dynamic> data) {
-    final rawRole = data['role']?.toString().toLowerCase();
+    final rawRole = data['role']?.toString().toLowerCase().trim();
     if (rawRole == 'trainer' || rawRole == 'student') {
       _role = rawRole!;
     }
+
     _nameCtrl.text = data['name']?.toString() ?? _nameCtrl.text;
     _phoneCtrl.text = data['phone']?.toString() ?? '';
     _licenseCategoryCtrl.text = data['license_category']?.toString() ?? 'B';
@@ -106,6 +125,7 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
     _healthNotesCtrl.text = data['health_notes']?.toString() ?? '';
     _completedLessonsCtrl.text = (data['completed_lessons'] ?? 0).toString();
     _totalLessonsCtrl.text = (data['total_lessons'] ?? 28).toString();
+
     final savedSchool = (data['driving_school_name']?.toString() ?? '').trim();
     if (savedSchool.isEmpty) {
       _selectedSchoolOption = null;
@@ -121,20 +141,26 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
     final savedCar = (data['car_make_model']?.toString() ?? '').trim();
     if (savedCar.isEmpty) {
       _selectedCarOption = null;
-      _carModelCtrl.clear();
+      _customCarCtrl.clear();
     } else if (kPresetCarModels.contains(savedCar)) {
       _selectedCarOption = savedCar;
-      _carModelCtrl.clear();
+      _customCarCtrl.clear();
     } else {
       _selectedCarOption = kOtherCarValue;
-      _carModelCtrl.text = savedCar;
+      _customCarCtrl.text = savedCar;
     }
-    final trans = data['transmission_type']?.toString();
+
+    final trans = data['transmission_type']?.toString().toLowerCase().trim();
     if (trans == 'manual' || trans == 'automatic') {
       _transmission = trans!;
     }
 
-    _hasSickness = data['has_sickness'] == true || data['has_sickness'] == 1;
+    final rawSickness = data['has_sickness'];
+    _hasSickness = rawSickness == true ||
+        rawSickness == 1 ||
+        rawSickness?.toString() == '1' ||
+        rawSickness?.toString().toLowerCase() == 'true';
+
     _existingAvatarUrl = data['avatar_url']?.toString();
   }
 
@@ -156,6 +182,12 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
           'Authorization': 'Bearer $token',
         },
       );
+
+      if (response.statusCode == 404) {
+        // New user has no saved profile yet; keep form defaults.
+        return;
+      }
+
       final decoded = jsonDecode(response.body);
       if (response.statusCode == 200 &&
           decoded is Map &&
@@ -165,7 +197,14 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
         setState(() {
           _applyProfileData(Map<String, dynamic>.from(decoded['data']));
         });
+        return;
       }
+
+      throw Exception(
+        decoded is Map && decoded['message'] != null
+            ? decoded['message'].toString()
+            : 'Failed to load profile (HTTP ${response.statusCode}).',
+      );
     } catch (e) {
       if (mounted) {
         setState(() => _loadError = e.toString());
@@ -206,14 +245,21 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
         'Accept': 'application/json',
         'Authorization': 'Bearer $token',
       });
+      final String drivingSchoolName =
+          _selectedSchoolOption == kOtherSchoolValue
+              ? _customSchoolCtrl.text.trim()
+              : (_safeSchoolValue ?? '').trim();
 
+      final String carMakeModel = _selectedCarOption == kOtherCarValue
+          ? _customCarCtrl.text.trim()
+          : (_safeCarValue ?? '').trim();
       final fields = <String, String>{
         'name': _nameCtrl.text.trim(),
         'role': _role,
         'phone': _phoneCtrl.text.trim(),
-        'driving_school_name': _schoolCtrl.text.trim(),
+        'driving_school_name': drivingSchoolName,
         'license_category': _licenseCategoryCtrl.text.trim(),
-        'car_make_model': _carModelCtrl.text.trim(),
+        'car_make_model': carMakeModel,
         'car_plate_number': _carPlateCtrl.text.trim(),
         'transmission_type': _transmission,
         'cars_count':
@@ -435,91 +481,74 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  _card('Role & Basic Info', [
-                    SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'student', label: Text('Student')),
-                        ButtonSegment(value: 'trainer', label: Text('Trainer')),
-                      ],
-                      selected: {_role},
-                      onSelectionChanged: (s) =>
-                          setState(() => _role = s.first),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _nameCtrl,
-                      decoration:
-                          _inputDecoration('Full Name', Icons.person_outline),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: _phoneCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration:
-                          _inputDecoration('Phone', Icons.phone_outlined),
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      value: _selectedSchoolOption,
-                      decoration: _inputDecoration(
-                          'Driving School', Icons.school_outlined),
-                      items: [
-                        ...kPresetDrivingSchools.map(
-                          (school) => DropdownMenuItem<String>(
-                            value: school,
-                            child: Text(school),
-                          ),
-                        ),
-                        const DropdownMenuItem<String>(
-                          value: kOtherSchoolValue,
-                          child: Text('Other (أخرى)'),
-                        ),
-                      ],
-                      onChanged: (value) {
-                        setState(() {
-                          _selectedSchoolOption = value;
-                          if (value != kOtherSchoolValue) {
-                            _customSchoolCtrl.clear();
-                          }
-                        });
-                      },
-                    ),
-                    if (_selectedSchoolOption == kOtherSchoolValue) ...[
+                  _card(
+                    'Role & Basic Info',
+                    [
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                              value: 'student', label: Text('Student')),
+                          ButtonSegment(
+                              value: 'trainer', label: Text('Trainer')),
+                        ],
+                        selected: {_role},
+                        onSelectionChanged: (s) =>
+                            setState(() => _role = s.first),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _nameCtrl,
+                        decoration:
+                            _inputDecoration('Full Name', Icons.person_outline),
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                      ),
                       const SizedBox(height: 10),
                       TextFormField(
-                        controller: _customSchoolCtrl,
+                        controller: _phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration:
+                            _inputDecoration('Phone', Icons.phone_outlined),
+                      ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        key: ValueKey('school_${_safeSchoolValue ?? 'none'}'),
+                        value: _safeSchoolValue,
                         decoration: _inputDecoration(
-                            'Enter Driving School Name', Icons.edit_outlined),
-                        validator: (v) {
-                          if (_selectedSchoolOption == kOtherSchoolValue &&
-                              (v == null || v.trim().isEmpty)) {
-                            return 'Please enter your driving school name';
-                          }
-                          return null;
+                            'Driving School', Icons.school_outlined),
+                        items: [
+                          ...kPresetDrivingSchools.map(
+                            (school) => DropdownMenuItem<String>(
+                              value: school,
+                              child:
+                                  Text(school, overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                          const DropdownMenuItem<String>(
+                            value: kOtherSchoolValue,
+                            child: Text('Other (أخرى)'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          setState(() {
+                            _selectedSchoolOption = value;
+                            if (value != kOtherSchoolValue) {
+                              _customSchoolCtrl.clear();
+                            }
+                          });
                         },
                       ),
-                    ],
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: _licenseCategoryCtrl,
-                      decoration: _inputDecoration(
-                          'License Category', Icons.badge_outlined),
-                    ),
-                  ]),
-                  _card(
-                    _role == 'trainer' ? 'Trainer Fleet & Car' : 'Vehicle Info',
-                    [
+                      SizedBox(height:12),
                       DropdownButtonFormField<String>(
-                        value: _selectedCarOption,
+                        key: ValueKey('car_${_safeCarValue ?? 'none'}'),
+                        value: _safeCarValue,
                         decoration: _inputDecoration(
                             'Car Make & Model', Icons.directions_car_outlined),
                         items: [
                           ...kPresetCarModels.map(
                             (car) => DropdownMenuItem<String>(
                               value: car,
-                              child: Text(car),
+                              child: Text(car, overflow: TextOverflow.ellipsis),
                             ),
                           ),
                           const DropdownMenuItem<String>(
@@ -531,26 +560,11 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
                           setState(() {
                             _selectedCarOption = value;
                             if (value != kOtherCarValue) {
-                              _carModelCtrl.clear();
+                              _customCarCtrl.clear();
                             }
                           });
                         },
                       ),
-                      if (_selectedCarOption == kOtherCarValue) ...[
-                        const SizedBox(height: 10),
-                        TextFormField(
-                          controller: _carModelCtrl,
-                          decoration: _inputDecoration(
-                              'Enter Car Make & Model', Icons.edit_outlined),
-                          validator: (v) {
-                            if (_selectedCarOption == kOtherCarValue &&
-                                (v == null || v.trim().isEmpty)) {
-                              return 'Please enter the car make & model';
-                            }
-                            return null;
-                          },
-                        ),
-                      ],
                       const SizedBox(height: 10),
                       TextFormField(
                         controller: _carPlateCtrl,
@@ -639,22 +653,31 @@ class _UserProfileFormScreenState extends State<UserProfileFormScreen> {
                       ),
                     ]),
                   const SizedBox(height: 6),
-                  ElevatedButton(
-                    onPressed: _isSaving ? null : _saveProfile,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryGreen,
-                      foregroundColor: AppColors.textLight,
-                      // padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-    minimumSize: const Size(0, 38),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
+                  Align(
+                    alignment: AlignmentDirectional
+                        .center, // or AlignmentDirectional.centerEnd
+                    child: ElevatedButton(
+                      onPressed: _isSaving ? null : _saveProfile,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryGreen,
+                        foregroundColor: AppColors.textLight,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 40, vertical: 8),
+                        minimumSize: const Size(0, 38),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: Text(
+                        _isSaving
+                            ? 'Saving...'
+                            : (widget.isUpdate
+                                ? 'Update Profile'
+                                : 'Create Profile'),
+                      ),
                     ),
-                    child: Text(_isSaving
-                        ? 'Saving...'
-                        : (widget.isUpdate
-                            ? 'Update Profile'
-                            : 'Create Profile')),
-                  ),
+                  )
                 ],
               ),
             ),
